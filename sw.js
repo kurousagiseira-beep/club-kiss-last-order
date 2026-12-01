@@ -5,7 +5,7 @@ self.addEventListener('push',event=>{
  const data=payload.data||payload;
  const title=data.title||payload.notification?.title||'CLUB KISS｜新規注文';
  const body=data.body||payload.notification?.body||'注文が届きました';
- event.waitUntil(self.registration.showNotification(title,{body,tag:'club-kiss-order-'+Date.now(),icon:'./club-kiss-icon-512.png',badge:'./club-kiss-icon-512.png',data:{url:data.url||'./'}}));
+ event.waitUntil(self.registration.showNotification(title,{body,tag:'club-kiss-order-'+(data.orderId||Date.now()),renotify:false,icon:'./club-kiss-icon-512.png',badge:'./club-kiss-icon-512.png',data:{url:data.url||'./'}}));
 });
 self.addEventListener('notificationclick',event=>{
  event.notification.close();
