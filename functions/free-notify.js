@@ -20,14 +20,14 @@ async function main(){
  const orders=await db.collection('club_kiss_orders').where('createdAt','>=',since).orderBy('createdAt','asc').limit(200).get();
  let sent=0;
  for(const order of orders.docs){
-   const data=order.data();if(!Array.isArray(data.items)||data.pushSentAt)continue;
+   const data=order.data();if(!Array.isArray(data.items)||data.pushSentAt||data.checked||data.deleted)continue;
    const claimRef=db.collection('club_kiss_push_delivery').doc(order.id);
    const claim=await db.runTransaction(async tx=>{const snap=await tx.get(claimRef);if(snap.exists)return false;tx.create(claimRef,{createdAt:Timestamp.now()});return true});
    if(!claim)continue;
    const title='CLUB KISS｜'+String(data.table||'不明')+'卓 新規注文';
    const body=data.items.map(String).join('、').slice(0,220)||'注文が届きました';
    try{
-     const response=await getMessaging().sendEachForMulticast({tokens:tokenDocs.map(d=>d.data().token),data:{title,body,url:link},webpush:{headers:{Urgency:'high'},fcmOptions:{link}}});
+     const response=await getMessaging().sendEachForMulticast({tokens:tokenDocs.map(d=>d.data().token),data:{title,body,url:link,orderId:order.id},webpush:{headers:{Urgency:'high'},fcmOptions:{link}}});
      const invalid=[];
      response.responses.forEach((r,i)=>{if(!r.success&&['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(r.error?.code))invalid.push(tokenDocs[i].ref)});
      await Promise.all(invalid.map(ref=>ref.delete()));
