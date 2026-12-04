@@ -387,4 +387,8 @@ async function sendServiceRequest(kind,items,button){
 }
 $('checkoutRequest').onclick=()=>sendServiceRequest('checkout',['🧾 会計依頼'],$('checkoutRequest'));
 $('suppliesRequest').onclick=()=>{const d=document.createElement('dialog');d.className='picker';d.append(el('h2','必要なものを選択'));const chosen=new Set();for(const name of ['氷','灰皿交換','内勤呼び出し']){const b=el('button',name,'wide');b.onclick=()=>{if(chosen.has(name))chosen.delete(name);else chosen.add(name);b.classList.toggle('selected',chosen.has(name))};d.append(b)}const send=el('button','依頼する','wide primary');send.onclick=()=>{if(!chosen.size)return;d.close();sendServiceRequest('supplies',[...chosen].map(n=>'🧊 '+n+' 依頼'),$('suppliesRequest'))};const cancel=el('button','閉じる','wide');cancel.onclick=()=>d.close();d.append(send,cancel);d.onclose=()=>d.remove();document.body.append(d);d.showModal()};
-</script></body></html>
+</script>
+<script id="kiss-portal-home-v1">
+(()=>{const a=document.createElement('a');a.href='https://kurousagiseira-beep.github.io/photo-select-app/portal.html';a.textContent='🏠 ホームに戻る';a.setAttribute('aria-label','CLUB KISS ホームに戻る');a.style.cssText='display:block;position:relative;box-sizing:border-box;width:max-content;max-width:100%;margin:8px 12px 8px auto;padding:10px 14px;background:#dfc180;color:#111;border-radius:9px;font: bold 14px system-ui,sans-serif;text-decoration:none;';document.body.prepend(a);})();
+</script>
+</body></html>
