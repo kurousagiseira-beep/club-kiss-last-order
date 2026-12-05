@@ -1,0 +1,15 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CLUB KISS 会計検証</title><style>body{background:#111;color:#eee;font:16px system-ui;max-width:540px;margin:auto;padding:20px}button,select,input{font:inherit;padding:12px;margin:6px;max-width:100%}h1,h3{color:#d6b66d}pre{white-space:pre-wrap}</style><h1>会計機能・検証専用</h1><p>模擬データのみ。本番Firebaseには接続しません。</p><label>権限<select id="role"><option>admin</option><option>staff</option></select></label><label>卓<select id="table"></select></label><button id="open">会計開始・再開</button><label>人数<input id="guests" type="number" min="1" value="1"></label><button id="save">会計保存</button><div id="admin"></div><pre id="status"></pre><script type="module">
+import {createBillingSync} from './billing-sync.js';
+import {mountBillingAdmin} from './billing-admin-ui.js';
+const $=id=>document.getElementById(id), records=new Map(),auth={currentUser:null};
+const sync=createBillingSync({db:{},auth,doc:(_,c,k)=>c+'/'+k,serverTimestamp:()=>Date.now(),onSnapshot:()=>()=>{},runTransaction:async(_,fn)=>{const writes=[];const result=await fn({get:async k=>({exists:()=>records.has(k),data:()=>records.get(k)}),set:(k,v)=>writes.push(()=>records.set(k,v)),update:(k,v)=>writes.push(()=>records.set(k,{...records.get(k),...v}))});writes.forEach(f=>f());return result}});
+for(const t of ['2','3','4','5','6','7','8','9','VIP1','VIP2','VIP3'])$('table').add(new Option(t,t));
+const rec=t=>records.get('club_kiss_billing/'+sync.day()+'_'+t),items=t=>records.get('club_kiss_existing/'+sync.day()+'_'+t)?.items||{};
+let unmount;
+function render(){unmount?.();unmount=null;const role=$('role').value;auth.currentUser={uid:role,email:role==='admin'?'kurousagiseira@gmail.com':'kurousagiseira+staff@gmail.com'};const t=$('table').value,r=rec(t);$('status').textContent=JSON.stringify(r||{state:'未開始'},null,2);$('guests').value=r?.guests||1;$('open').disabled=!!r&&(r.state==='open'||role!=='admin');$('save').disabled=r?.state!=='open';if(role==='admin')unmount=mountBillingAdmin({root:$('admin'),sync,auth,getContext:to=>({ready:true,targetReady:true,from:t,d:sync.day(),revision:rec(t)?.revision,expectedItems:items(t),targetRevision:rec(to)?.revision||0,expectedTargetItems:items(to)}),onComplete:render});}
+const fields=()=>({plan:'normal',guests:Number($('guests').value),nominations:1,unitPrices:{},staff:'検証用'});
+async function action(fn){try{await fn();render()}catch(e){$('status').textContent=e.message}}
+$('open').onclick=()=>action(()=>{const t=$('table').value,r=rec(t);return r?sync.reopen(t,sync.day(),r.revision,'検証用'):sync.save(t,sync.day(),0,fields())});
+$('save').onclick=()=>action(()=>{const t=$('table').value;return sync.save(t,sync.day(),rec(t).revision,fields())});
+$('role').onchange=$('table').onchange=render;render();
+</script></html>
