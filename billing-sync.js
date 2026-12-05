@@ -49,9 +49,14 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  if(role()!=='staff'||!context?.ready||context.day!==day()||context.record?.state!=='open'||context.record.table!==String(order.table)||!context.record.visitId)throw Error('最新の営業中会計を確認してください');
  return {...order,businessDay:context.day,visitId:context.record.visitId};
  }
+ // Reject a queued order if the visit changed since the draft was captured.
+ function validateDraftVisit(draft,context){
+ if(!context?.ready||context.day!==day()||context.record?.state!=='open'||draft?.visitId!==context.record.visitId||draft?.businessDay!==context.day||String(draft?.table)!==context.record.table)throw Error('会計が変更されました。未送信注文を管理者に確認してください');
+ return true;
+ }
  function ordersForVisit(orders,record){
  if(!record?.visitId)return [];
  return orders.filter(o=>!o.deleted&&!o.requestKind&&o.businessDay===record.day&&o.visitId===record.visitId);
  }
- return {watch,save,day,manage,reopen,attachOrder,ordersForVisit};
+ return {watch,save,day,manage,reopen,attachOrder,ordersForVisit,validateDraftVisit};
 }
