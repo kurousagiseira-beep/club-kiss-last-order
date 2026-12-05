@@ -30,5 +30,19 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  tx.set(existing(from),{table:from,day:d,staff:old.staff,items:{},updatedAt:serverTimestamp()});
  });
  }
- return {watch,save,day,manage};
+ async function reopen(t,d,revision,staff){
+ if(role()!=='admin'||!navigator.onLine||d!==day())throw Error('管理者認証・通信・営業日を確認してください');
+ const uid=auth.currentUser.uid;
+ return runTransaction(db,async tx=>{
+ const target=ref(d,t),existing=doc(db,'club_kiss_existing',d+'_'+t);
+ const [a,b]=await Promise.all([tx.get(target),tx.get(existing)]);
+ const old=a.data();
+ if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');
+ if(!old||!['closed','moved'].includes(old.state)||old.revision!==revision)throw Error('最新の終了済み会計を確認してください');
+ if(Object.values(b.data()?.items||{}).some(n=>Number(n)!==0))throw Error('注文済み商品が残っています');
+ tx.set(target,{day:d,table:t,staff:String(staff||'').slice(0,100),plan:'normal',guests:1,nominations:1,unitPrices:{},revision:revision+1,state:'open',updatedAt:serverTimestamp()});
+ return revision+1;
+ });
+ }
+ return {watch,save,day,manage,reopen};
 }
