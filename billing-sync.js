@@ -44,5 +44,14 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  return revision+1;
  });
  }
- return {watch,save,day,manage,reopen};
+ // Attach only a server-confirmed visit to a new order; caller must enforce this in rules.
+ function attachOrder(order,context){
+ if(role()!=='staff'||!context?.ready||context.day!==day()||context.record?.state!=='open'||context.record.table!==String(order.table)||!context.record.visitId)throw Error('最新の営業中会計を確認してください');
+ return {...order,businessDay:context.day,visitId:context.record.visitId};
+ }
+ function ordersForVisit(orders,record){
+ if(!record?.visitId)return [];
+ return orders.filter(o=>!o.deleted&&!o.requestKind&&o.businessDay===record.day&&o.visitId===record.visitId);
+ }
+ return {watch,save,day,manage,reopen,attachOrder,ordersForVisit};
 }
