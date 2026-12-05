@@ -246,7 +246,7 @@ function drawHistory(){if(isAdmin&&adminPage==='bill')abRefreshNotice();
      if(!value||value.length>150){alert('商品名・数量を150文字以内で入力してください');return}
      const updated=[...(o.items||[])];updated[index]=value;
      edit.disabled=true;
-     try{await updateDoc(doc(db,'club_kiss_orders',o.id),{items:updated,served:{},editedAt:serverTimestamp()})}
+     try{await runTransaction(db,async tx=>{const ref=doc(db,'club_kiss_orders',o.id),snap=await tx.get(ref);if(!snap.exists()||JSON.stringify(snap.data().items||[])!==JSON.stringify(o.items||[]))throw Error('別端末で注文が変更されました。最新の注文を確認してください');tx.update(ref,{items:updated,served:{},editedAt:serverTimestamp()})})}
      catch(e){alert('編集できません：'+e.message)}finally{edit.disabled=false}
     };
     const remove=el('button','削除','order-delete-btn');
@@ -254,7 +254,7 @@ function drawHistory(){if(isAdmin&&adminPage==='bill')abRefreshNotice();
      if(!confirm('「'+item+'」を注文から削除しますか？'))return;
      const updated=(o.items||[]).filter((_,i)=>i!==index);
      remove.disabled=true;
-     try{await updateDoc(doc(db,'club_kiss_orders',o.id),{items:updated,served:{},deleted:updated.length===0,editedAt:serverTimestamp()})}
+     try{await runTransaction(db,async tx=>{const ref=doc(db,'club_kiss_orders',o.id),snap=await tx.get(ref);if(!snap.exists()||JSON.stringify(snap.data().items||[])!==JSON.stringify(o.items||[]))throw Error('別端末で注文が変更されました。最新の注文を確認してください');tx.update(ref,{items:updated,served:{},deleted:updated.length===0,editedAt:serverTimestamp()})})}
      catch(e){alert('削除できません：'+e.message)}finally{remove.disabled=false}
     };
     controls.append(edit,remove);line.append(controls);
@@ -262,7 +262,7 @@ function drawHistory(){if(isAdmin&&adminPage==='bill')abRefreshNotice();
    items.append(line);
   });
   const date=el('div',compact?(o.date||'日時不明'):'注文日時：'+(o.date||'日時不明'),'order-date');
-  d.append(top,person,items);if(!o.requestKind){const amount=el('div',typeof o.subtotal==='number'?'ラストオーダー小計（税抜）：'+money(o.subtotal):'ラストオーダー小計：記録なし','order-subtotal');d.append(amount)}d.append(date);if(isAdmin&&!o.checked){const age=el('div','','order-age');const ms=o.createdAt?.toMillis?.()||Date.parse(o.date);if(Number.isFinite(ms)){age.dataset.since=String(ms);d.append(age);refreshOrderAges()}}
+  d.append(top,person,items);if(o.id){const idLine=el('div','注文ID：'+o.id,'muted');idLine.style.overflowWrap='anywhere';d.append(idLine);}if(!o.requestKind){const amount=el('div',typeof o.subtotal==='number'?'ラストオーダー小計（税抜）：'+money(o.subtotal):'ラストオーダー小計：記録なし','order-subtotal');d.append(amount)}d.append(date);if(isAdmin&&!o.checked){const age=el('div','','order-age');const ms=o.createdAt?.toMillis?.()||Date.parse(o.date);if(Number.isFinite(ms)){age.dataset.since=String(ms);d.append(age);refreshOrderAges()}}
   if(isAdmin){
    const btn=el('button',o.checked?'未確認に戻す':'✓ 確認済みにする',o.checked?'wide':'wide primary');
    btn.onclick=async()=>{btn.disabled=true;try{await updateDoc(doc(db,'club_kiss_orders',o.id),{checked:!o.checked})}catch(e){alert('変更できません：'+e.message)}finally{btn.disabled=false}};
