@@ -1,0 +1,16 @@
+// Integrate into existing club_kiss_orders create rule for product orders only.
+// Help requests must retain their separately validated existing path.
+// Do not publish until all clients supply businessDay and visitId.
+function activeBillingVisit() {
+  let d = request.resource.data;
+  let p = /databases/$(database)/documents/club_kiss_billing/$(d.businessDay + "_" + d.table);
+  return d.businessDay is string && d.businessDay.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+    && d.visitId is string && exists(p)
+    && get(p).data.state == "open"
+    && get(p).data.visitId == d.visitId;
+}
+// Also require authenticated staff, existing order validation, and immutable
+// visitId/businessDay on administrator edits. Validate help-request exception
+// against the actual request schema before deployment.
+// Existing untagged orders require explicit legacy reconciliation; never
+// automatically assign them to a newly reopened visit.
