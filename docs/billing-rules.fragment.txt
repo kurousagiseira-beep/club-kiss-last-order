@@ -9,8 +9,8 @@ match /club_kiss_billing/{recordId} {
   }
   function validBilling() {
     let d = request.resource.data;
-    return d.keys().hasAll(["day","table","staff","plan","guests","nominations","unitPrices","revision","state","updatedAt"])
-      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","unitPrices","revision","state","updatedAt"])
+    return d.keys().hasAll(["day","table","staff","plan","guests","nominations","unitPrices","revision","visitId","state","updatedAt"])
+      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","unitPrices","revision","visitId","state","updatedAt"])
       && d.day is string && d.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
       && d.table in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"]
       && recordId == d.day + "_" + d.table
@@ -19,6 +19,7 @@ match /club_kiss_billing/{recordId} {
       && d.guests is int && d.guests >= 1 && d.guests <= 100
       && d.nominations is int && d.nominations >= 0 && d.nominations <= d.guests
       && d.unitPrices is map && d.unitPrices.size() <= 200
+      && d.visitId is string && d.visitId.matches('[a-f0-9-]{36}')
       && d.revision is int && d.revision >= 1
       && d.state in ["open","closed","moved"]
       && d.updatedAt == request.time;
