@@ -78,9 +78,21 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  if(!context?.ready||context.day!==day()||context.record?.state!=='open'||draft?.visitId!==context.record.visitId||draft?.businessDay!==context.day||String(draft?.table)!==context.record.table)throw Error('会計が変更されました。未送信注文を管理者に確認してください');
  return true;
  }
+ // Atomic order creation: checkout and order creation contend on the same billing record.
+ async function submitVisitOrder(id,order,context){
+ if(role()!=='staff'||!navigator.onLine||typeof id!=='string'||!id||id.includes('/'))throw Error('注文送信条件を確認してください');
+ validateDraftVisit(order,context);
+ const uid=auth.currentUser.uid,d=context.day,t=String(order.table),target=ref(d,t),orderRef=doc(db,'club_kiss_orders',id);
+ return runTransaction(db,async tx=>{
+ const snap=await tx.get(target),old=snap.data();
+ if(role()!=='staff'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==order.visitId||old.revision!==context.record.revision)throw Error('会計が更新されています。再確認してください');
+ tx.set(orderRef,{...order,createdAt:serverTimestamp(),checked:false});
+ tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
+ });
+ }
  function ordersForVisit(orders,record){
  if(!record?.visitId)return [];
  return orders.filter(o=>!o.deleted&&!o.requestKind&&o.businessDay===record.day&&o.visitId===record.visitId);
  }
- return {watch,save,day,manage,reopen,attachOrder,ordersForVisit,validateDraftVisit};
+ return {watch,save,day,manage,reopen,attachOrder,ordersForVisit,validateDraftVisit,submitVisitOrder};
 }
