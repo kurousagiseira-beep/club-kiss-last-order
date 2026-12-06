@@ -84,8 +84,8 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  validateDraftVisit(order,context);
  const uid=auth.currentUser.uid,d=context.day,t=String(order.table),target=ref(d,t),orderRef=doc(db,'club_kiss_orders',id);
  return runTransaction(db,async tx=>{
- const [snap,prior]=await Promise.all([tx.get(target),tx.get(orderRef)]),old=snap.data();
- if(prior.exists())throw Error('この注文IDは登録済みです。管理者に確認してください');
+ const snap=await tx.get(target),old=snap.data();
+ // Production rules must permit create only for staff, never update. No order read required.
  if(role()!=='staff'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==order.visitId||old.revision!==context.record.revision)throw Error('会計が更新されています。再確認してください');
  tx.set(orderRef,{...order,createdAt:serverTimestamp(),checked:false});
  tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
