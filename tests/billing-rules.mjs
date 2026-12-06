@@ -8,7 +8,7 @@ try {
  const admin=ref(env.authenticatedContext('admin',{email:'kurousagiseira@gmail.com'}));
  const other=ref(env.authenticatedContext('other',{email:'other@example.com'}));
  const guest=ref(env.unauthenticatedContext());
- const data={day:'2026-12-06',table:'2',staff:'test',plan:'normal',guests:1,nominations:0,unitPrices:{},revision:1,visitId:'12345678-1234-1234-1234-123456789abc',state:'open',updatedAt:serverTimestamp()};
+ const data={day:'2026-12-06',table:'2',staff:'test',plan:'normal',guests:1,nominations:0,companions:0,unitPrices:{},revision:1,visitId:'12345678-1234-1234-1234-123456789abc',state:'open',updatedAt:serverTimestamp()};
  await assertFails(setDoc(other,data));
  await assertSucceeds(setDoc(staff,data));
  await assertSucceeds(getDoc(admin));
@@ -17,7 +17,9 @@ try {
  await assertFails(getDoc(guest));
  await assertFails(updateDoc(staff,{state:'closed',revision:2,updatedAt:serverTimestamp()}));
  await assertFails(updateDoc(staff,{guests:2,revision:1,updatedAt:serverTimestamp()}));
- await assertSucceeds(updateDoc(staff,{guests:2,revision:2,updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(staff,{companions:2,revision:2,updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(staff,{companions:-1,revision:2,updatedAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(staff,{guests:2,companions:1,revision:2,updatedAt:serverTimestamp()}));
  await assertFails(updateDoc(admin,{state:'closed',revision:3,updatedAt:serverTimestamp()}));
  const archive=doc(admin.firestore,'club_kiss_billing_archive','2026-12-06_'+data.visitId);
  const existing=doc(admin.firestore,'club_kiss_existing','2026-12-06_2');
