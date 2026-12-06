@@ -92,9 +92,21 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
  });
  }
+ async function reviseVisitOrder(id,context,expected,items,remove=false){
+ if(role()!=='admin'||!navigator.onLine||!context?.ready||context.day!==day()||context.record?.state!=='open'||typeof id!=='string'||!id||id.includes('/'))throw Error('管理者認証と営業中会計を確認してください');
+ const uid=auth.currentUser.uid,d=context.day,target=ref(d,context.record.table),orderRef=doc(db,'club_kiss_orders',id);
+ return runTransaction(db,async tx=>{
+ const [a,b]=await Promise.all([tx.get(target),tx.get(orderRef)]),old=a.data(),order=b.data();
+ if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==context.record.visitId||old.revision!==context.record.revision||!order||order.deleted||order.requestKind||order.visitId!==old.visitId||order.businessDay!==d||JSON.stringify(order.items)!==JSON.stringify(expected))throw Error('注文または会計が変更されています');
+ let subtotal=0;
+ if(!remove){if(!Array.isArray(items)||!items.length)throw Error('商品明細を確認してください');for(const item of items){const m=typeof item==='string'&&item.match(/^(.*?)\s*[×x]\s*(\d+)$/);const n=m&&Number(m[2]),price=m&&order.unitPrices?.[m[1].trim()];if(!m||!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(price)||price<0)throw Error('商品数量・単価を確認してください');subtotal+=n*price;if(!Number.isSafeInteger(subtotal))throw Error('金額が大きすぎます')}}
+ tx.update(orderRef,remove?{deleted:true}:{items,subtotal});
+ tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
+ });
+ }
  function ordersForVisit(orders,record){
  if(!record?.visitId)return [];
  return orders.filter(o=>!o.deleted&&!o.requestKind&&o.businessDay===record.day&&o.visitId===record.visitId);
  }
- return {watch,save,day,manage,reopen,attachOrder,ordersForVisit,validateDraftVisit,submitVisitOrder};
+ return {watch,save,day,manage,reopen,attachOrder,ordersForVisit,validateDraftVisit,submitVisitOrder,reviseVisitOrder};
 }
