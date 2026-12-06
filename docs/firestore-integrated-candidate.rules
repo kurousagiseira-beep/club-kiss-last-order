@@ -1,0 +1,157 @@
+// CANDIDATE ONLY: not for deployment until legacy clients and help-order paths are verified.
+rules_version = '2';
+service cloud.firestore { match /databases/{database}/documents {
+// Insert inside match /databases/{database}/documents.
+// Staging only: do not publish until client integration and emulator tests.
+match /club_kiss_billing/{recordId} {
+  function admin() {
+    return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";
+  }
+  function staff() {
+    return request.auth != null && request.auth.token.email == "kurousagiseira+staff@gmail.com";
+  }
+  function validBilling() {
+    let d = request.resource.data;
+    return d.keys().hasAll(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","state","updatedAt"])
+      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","state","updatedAt"])
+      && d.day is string && d.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+      && d.table in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"]
+      && recordId == d.day + "_" + d.table
+      && d.staff is string && d.staff.size() <= 100
+      && d.plan in ["normal","quick"]
+      && d.guests is int && d.guests >= 1 && d.guests <= 100
+      && d.nominations is int && d.nominations >= 0 && d.nominations <= d.guests
+      && d.companions is int && d.companions >= 0 && d.companions <= d.guests
+      && d.unitPrices is map && d.unitPrices.size() <= 200
+      && d.visitId is string && d.visitId.matches('[a-f0-9-]{36}')
+      && d.revision is int && d.revision >= 1
+      && d.state in ["open","closed","moved"]
+      && d.updatedAt == request.time;
+  }
+  allow read: if admin() || staff();
+  allow create: if (admin() || staff()) && validBilling()
+    && request.resource.data.revision == 1 && request.resource.data.state == "open";
+  function archiveOnClose() {
+    let p = /databases/$(database)/documents/club_kiss_billing_archive/$(resource.data.day + '_' + resource.data.visitId);
+    return request.resource.data.state != 'closed' || resource.data.state == 'closed' || (!exists(p) && getAfter(p).data.closedAt == request.time && getAfter(p).data.visitId == resource.data.visitId);
+  }
+  allow update: if validBilling() && archiveOnClose()
+    && request.resource.data.revision == resource.data.revision + 1
+    && request.resource.data.day == resource.data.day
+    && request.resource.data.table == resource.data.table
+    && (admin() || (staff() && resource.data.state == "open"
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+        ["plan","guests","nominations","companions","unitPrices","revision","updatedAt"])));
+  allow delete: if false;
+}
+// Before deployment: validate per-product price values with a bounded schema or trusted backend.
+// Existing collection rules are unchanged; cross-collection move/close invariants require additional rules and tests.
+
+// Staging only. Insert inside documents match after emulator validation.
+match /club_kiss_billing_archive/{archiveId} {
+  function admin() {
+    return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";
+  }
+  function validArchive() {
+    let d = request.resource.data;
+    let p = /databases/$(database)/documents/club_kiss_billing/$(d.day + "_" + d.table);
+    let x = /databases/$(database)/documents/club_kiss_existing/$(d.day + "_" + d.table);
+    return archiveId == d.day + "_" + d.visitId
+      && d.closedAt == request.time
+      && d.diff(get(p).data).affectedKeys().hasOnly(["items","closedAt","invoice"])
+      && d.state == "open"
+      && (!("invoice" in d) || (d.invoice is map && d.invoice.version == 1 && d.invoice.visitId == d.visitId && d.invoice.businessDay == d.day && d.invoice.revision == d.revision && d.invoice.table == d.table && d.invoice.plan == d.plan && d.invoice.guests == d.guests && d.invoice.nominations == d.nominations && d.invoice.companions == d.companions && d.invoice.total is int && d.invoice.total >= 0 && d.invoice.companionFee == d.companions * 5000 && d.invoice.existing is list && d.invoice.extra is list))
+      && d.items == (exists(x) ? get(x).data.items : {})
+      && getAfter(p).data.state == "closed"
+      && getAfter(p).data.visitId == d.visitId
+      && getAfter(x).data.items.size() == 0;
+  }
+  allow read: if admin();
+  allow create: if admin() && validArchive();
+  allow update, delete: if false;
+}
+// Requires reciprocal archive requirement on billing close and emulator tests.
+
+match /club_kiss_existing/{id} {
+ function admin(){return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";}
+ function staff(){return request.auth != null && request.auth.token.email == "kurousagiseira+staff@gmail.com";}
+ function validExisting(){
+ let d=request.resource.data;
+ return d.keys().hasAll(["table","day","staff","items","updatedAt"])
+ && d.keys().hasOnly(["table","day","staff","items","updatedAt"])
+ && d.table in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"]
+ && d.day is string && d.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+ && id == d.day+"_"+d.table && d.staff is string && d.items is map
+ && d.updatedAt == request.time;
+ }
+ function openAfter(){
+ let p=/databases/$(database)/documents/club_kiss_billing/$(id);
+ return !existsAfter(p) || getAfter(p).data.state == "open";
+ }
+ allow read: if admin() || staff();
+ function staffRevision(){
+ let p=/databases/$(database)/documents/club_kiss_billing/$(id);
+ return exists(p) && get(p).data.state == "open"
+ && getAfter(p).data.state == "open"
+ && getAfter(p).data.visitId == get(p).data.visitId
+ && getAfter(p).data.revision == get(p).data.revision + 1;
+ }
+ allow create, update: if validExisting() && ((staff() && staffRevision()) || (admin() && (openAfter() || request.resource.data.items.size()==0)));
+ allow delete: if false;
+}
+match /club_kiss_orders/{orderId} {
+ function admin(){return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";}
+ function staff(){return request.auth != null && request.auth.token.email == "kurousagiseira+staff@gmail.com";}
+ function activeVisit(){
+ let d=request.resource.data;
+ let p=/databases/$(database)/documents/club_kiss_billing/$(d.businessDay+"_"+d.table);
+ return d.creatorUid == request.auth.uid && d.checked == false && d.createdAt == request.time
+ && exists(p) && get(p).data.state == "open" && get(p).data.visitId == d.visitId
+ && getAfter(p).data.state == "open" && getAfter(p).data.visitId == d.visitId
+ && getAfter(p).data.revision == get(p).data.revision + 1;
+ }
+ allow get: if admin() || (staff() && (!exists(/databases/$(database)/documents/club_kiss_orders/$(orderId)) || resource.data.creatorUid == request.auth.uid));
+ allow list: if admin();
+ allow create: if staff() && activeVisit();
+ function activeEdit(){
+ let d=request.resource.data;
+ let p=/databases/$(database)/documents/club_kiss_billing/$(d.businessDay+"_"+d.billingTable);
+ return !resource.data.get("deleted",false) && !resource.data.get("requestKind",false)
+ && d.diff(resource.data).affectedKeys().hasOnly(["items","subtotal","deleted","billingTable","served","editedAt"])
+ && exists(p) && get(p).data.state == "open" && get(p).data.visitId == resource.data.visitId
+ && getAfter(p).data.state == "open" && getAfter(p).data.visitId == resource.data.visitId
+ && getAfter(p).data.revision == get(p).data.revision + 1;
+ }
+ function operationalUpdate(){
+ let d=request.resource.data;
+ return !resource.data.get("deleted",false)
+ && d.diff(resource.data).affectedKeys().hasOnly(["checked","checkedAt","served"])
+ && d.get("checked",false) is bool
+ && d.get("served",{}) is map
+ && (!d.diff(resource.data).affectedKeys().hasAny(["checkedAt"]) || d.checkedAt == request.time);
+ }
+ function legacyLink(){
+ let d=request.resource.data;
+ let p=/databases/$(database)/documents/club_kiss_billing/$(d.businessDay+"_"+d.table);
+ return !resource.data.get("visitId",false) && !resource.data.get("deleted",false) && !resource.data.get("requestKind",false)
+ && d.diff(resource.data).affectedKeys().hasOnly(["visitId","businessDay","legacyLinkedAt"])
+ && d.legacyLinkedAt == request.time && resource.data.createdAt is timestamp
+ && resource.data.items is list && resource.data.items.size() > 0
+ && resource.data.unitPrices is map && resource.data.subtotal is int && resource.data.subtotal >= 0
+ && exists(p)
+ && get(p).data.state == "open" && get(p).data.visitId == d.visitId
+ && getAfter(p).data.state == "open" && getAfter(p).data.visitId == d.visitId
+ && getAfter(p).data.revision == get(p).data.revision + 1;
+ }
+ allow update: if admin() && (activeEdit() || operationalUpdate() || legacyLink());
+ allow delete: if false;
+}
+
+ // Existing application permissions retained from supplied production rules.
+ function kissAdmin(){return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";}
+ function kissStaff(){return request.auth != null && request.auth.token.email == "kurousagiseira+staff@gmail.com";}
+ match /inventory/{itemId} {allow read, write: if kissAdmin() || kissStaff();}
+ match /club_kiss_config/{configId} {allow read: if kissAdmin() || kissStaff(); allow create, update, delete: if kissAdmin();}
+ match /club_kiss_admin_push_tokens/{tokenId} {allow create, update: if kissAdmin() && request.resource.data.uid == request.auth.uid; allow read, delete: if kissAdmin();}
+ match /club_kiss_help_requests/{requestId} {allow read, create, update: if kissAdmin() || kissStaff();}
+}}
