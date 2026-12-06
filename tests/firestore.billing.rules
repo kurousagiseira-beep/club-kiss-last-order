@@ -92,12 +92,20 @@ match /club_kiss_orders/{orderId} {
  let d=request.resource.data;
  let p=/databases/$(database)/documents/club_kiss_billing/$(d.businessDay+"_"+d.billingTable);
  return !resource.data.get("deleted",false) && !resource.data.get("requestKind",false)
- && d.diff(resource.data).affectedKeys().hasOnly(["items","subtotal","deleted","billingTable"])
+ && d.diff(resource.data).affectedKeys().hasOnly(["items","subtotal","deleted","billingTable","served","editedAt"])
  && exists(p) && get(p).data.state == "open" && get(p).data.visitId == resource.data.visitId
  && getAfter(p).data.state == "open" && getAfter(p).data.visitId == resource.data.visitId
  && getAfter(p).data.revision == get(p).data.revision + 1;
  }
- allow update: if admin() && activeEdit();
+ function operationalUpdate(){
+ let d=request.resource.data;
+ return !resource.data.get("deleted",false)
+ && d.diff(resource.data).affectedKeys().hasOnly(["checked","checkedAt","served"])
+ && d.get("checked",false) is bool
+ && d.get("served",{}) is map
+ && (!d.diff(resource.data).affectedKeys().hasAny(["checkedAt"]) || d.checkedAt == request.time);
+ }
+ allow update: if admin() && (activeEdit() || operationalUpdate());
  allow delete: if false;
 }
 }}
