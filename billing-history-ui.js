@@ -17,7 +17,13 @@ export function mountBillingHistory({root,auth,loadArchives}){
  output.replaceChildren();
  const records=rows.filter(x=>x.day===day);
  if(!records.length)line(output,'終了履歴はありません');
- for(const r of records){const card=document.createElement('article');output.append(card);line(card,r.table+'卓 / '+r.staff,'h4');line(card,'人数 '+r.guests+'名 / 指名 '+r.nominations+'名');line(card,'来店ID '+r.visitId);for(const [name,count] of Object.entries(r.items||{}))line(card,name+' × '+count);line(card,'保存済み注文数量（最終請求額ではありません）');}
+ for(const r of records){const card=document.createElement('article');output.append(card);line(card,r.table+'卓 / '+r.staff,'h4');line(card,'人数 '+r.guests+'名 / 指名 '+r.nominations+'名');line(card,'来店ID '+r.visitId);for(const [name,count] of Object.entries(r.items||{}))line(card,name+' × '+count);const invoice=r.invoice;
+ if(invoice?.version===1&&invoice.visitId===r.visitId&&Number.isSafeInteger(invoice.total)&&invoice.total>=0){
+ const yen=n=>Number.isSafeInteger(n)?n.toLocaleString('ja-JP')+'円':'未確認';
+ line(card,'最終請求額：'+yen(invoice.total),'h3');
+ line(card,'同伴 '+(invoice.companions??0)+'名 ／ '+yen(invoice.companionFee));
+ for(const [label,rows] of [['注文済み',invoice.existing],['ラストオーダー',invoice.extra]]){line(card,label,'h4');for(const item of Array.isArray(rows)?rows:[])line(card,item.p+' × '+item.n+' ／ 単価 '+yen(item.price));}
+ }else{line(card,'同伴 '+(r.companions??0)+'名');line(card,'最終請求額：未保存（旧形式）');}}
  }catch(e){if(g===generation&&admin()&&auth.currentUser?.uid===uid)output.textContent='取得失敗：'+e.message}
  finally{if(g===generation)button.disabled=false}
  };
