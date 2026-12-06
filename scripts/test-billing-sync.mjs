@@ -84,3 +84,14 @@ for(const bad of [{subtotal:999},{visitId:'other'},{unitPrices:{}},{items:['inva
 assert.throws(()=>reviewedOrderRows(invoiceRecord,[visitOrder,visitOrder]));
 assert.deepEqual(reviewedOrderRows(invoiceRecord,[{...visitOrder,deleted:true},{...visitOrder,requestKind:'help'}]),[]);
 console.log('Visit order reconciliation assertions passed');
+
+const atomicContext={ready:true,day:d,record:records.get(key('3'))};
+const atomicOrder=sync.attachOrder({table:'3',items:['緑茶 × 2'],unitPrices:{'緑茶':500},subtotal:1000},atomicContext);
+await sync.submitVisitOrder('atomic-test',atomicOrder,atomicContext);
+assert.equal(records.get(key('3')).revision,atomicContext.record.revision+1);
+assert.equal(records.get('club_kiss_orders/atomic-test').visitId,atomicOrder.visitId);
+await assert.rejects(sync.submitVisitOrder('atomic-test',atomicOrder,atomicContext));
+assert.equal(records.get(key('3')).revision,atomicContext.record.revision+1);
+await assert.rejects(sync.submitVisitOrder('stale-order',atomicOrder,atomicContext));
+assert.equal(records.has('club_kiss_orders/stale-order'),false);
+console.log('Atomic order and stale revision tests passed');
