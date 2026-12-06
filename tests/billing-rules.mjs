@@ -1,5 +1,5 @@
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,setDoc,updateDoc,getDoc,deleteDoc,serverTimestamp,writeBatch} from 'firebase/firestore';
+import {doc,setDoc,updateDoc,getDoc,getDocs,collection,deleteDoc,serverTimestamp,writeBatch} from 'firebase/firestore';
 import {readFileSync} from 'node:fs';
 const env=await initializeTestEnvironment({projectId:'demo-kiss-billing',firestore:{rules:readFileSync('tests/firestore.billing.rules','utf8')}});
 try {
@@ -36,5 +36,19 @@ try {
  await assertFails(getDoc(doc(staff.firestore,'club_kiss_billing_archive','2026-12-06_'+data.visitId)));
  await assertFails(updateDoc(staff,{guests:3,revision:4,updatedAt:serverTimestamp()}));
  await assertFails(deleteDoc(admin));
+ const active=doc(staff.firestore,'club_kiss_billing','2026-12-06_3');
+ await assertSucceeds(setDoc(active,{...data,table:'3'}));
+ const order=doc(staff.firestore,'club_kiss_orders','test-order');
+ const payload={creatorUid:'staff',table:'3',businessDay:data.day,visitId:data.visitId,checked:false,createdAt:serverTimestamp()};
+ await assertSucceeds(getDoc(order));
+ await assertFails(setDoc(order,payload));
+ const send=(id,rev,fields={})=>{const b=writeBatch(staff.firestore);b.set(doc(staff.firestore,'club_kiss_orders',id),{...payload,...fields});b.update(active,{revision:rev,updatedAt:serverTimestamp()});return b.commit()};
+ await assertFails(send('forged',2,{creatorUid:'other'}));
+ await assertSucceeds(send('test-order',2));
+ await assertSucceeds(getDoc(order));
+ await assertFails(send('test-order',3));
+ await assertFails(getDoc(doc(env.authenticatedContext('second',{email:'kurousagiseira+staff@gmail.com'}).firestore(),'club_kiss_orders','test-order')));
+ await assertFails(getDocs(collection(staff.firestore,'club_kiss_orders')));
+ await assertSucceeds(getDocs(collection(admin.firestore,'club_kiss_orders')));
  console.log('Authorization and atomic archive assertions passed');
 } finally {await env.cleanup()}
