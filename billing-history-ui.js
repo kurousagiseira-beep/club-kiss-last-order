@@ -17,7 +17,7 @@ export function mountBillingHistory({root,auth,loadArchives}){
  output.replaceChildren();
  const records=rows.filter(x=>x.day===day);
  if(!records.length)line(output,'終了履歴はありません');
- for(const r of records){const card=document.createElement('article');output.append(card);line(card,r.table+'卓 / '+r.staff,'h4');line(card,'人数 '+r.guests+'名 / 指名 '+r.nominations+'名');line(card,'来店ID '+r.visitId);for(const [name,count] of Object.entries(r.items||{}))line(card,name+' × '+count);const invoice=r.invoice;
+ for(const r of records){const card=document.createElement('article');output.append(card);line(card,r.table+'卓 / '+r.staff,'h4');line(card,'人数 '+r.guests+'名 / 指名 '+r.nominations+'名 / 同伴 '+(r.companions??0)+'名');line(card,'来店ID '+r.visitId);for(const [name,count] of Object.entries(r.items||{}))line(card,name+' × '+count);const invoice=r.invoice;
  if(invoice?.version===1&&invoice.visitId===r.visitId&&Number.isSafeInteger(invoice.total)&&invoice.total>=0){
  const yen=n=>Number.isSafeInteger(n)?n.toLocaleString('ja-JP')+'円':'未確認';
  line(card,'最終請求額：'+yen(invoice.total),'h3');
