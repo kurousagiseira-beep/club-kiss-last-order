@@ -85,5 +85,15 @@ try {
  await assertFails(setDoc(doc(staff.firestore,'club_kiss_config','test-config'),{enabled:false}));
  await assertSucceeds(setDoc(doc(admin.firestore,'club_kiss_admin_push_tokens','test-token'),{uid:'admin'}));
  await assertFails(setDoc(doc(staff.firestore,'club_kiss_admin_push_tokens','test-token'),{uid:'staff'}));
+ const service={table:'3',staff:'test',items:['会計依頼'],requestKind:'checkout',date:'2026/12/06',createdAt:serverTimestamp(),checked:false};
+ const request=(id,fields={})=>setDoc(doc(staff.firestore,'club_kiss_orders',id),{...service,...fields});
+ await assertSucceeds(request('checkout-test'));
+ await assertSucceeds(request('supplies-test',{requestKind:'supplies',items:['氷','灰皿交換']}));
+ await assertFails(request('invalid-kind',{requestKind:'unknown'}));
+ await assertFails(request('invalid-table',{table:'1'}));
+ await assertFails(request('forged-visit',{visitId:data.visitId}));
+ await assertFails(request('checked-request',{checked:true}));
+ await assertSucceeds(updateDoc(doc(admin.firestore,'club_kiss_orders','checkout-test'),{checked:true,checkedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(staff.firestore,'club_kiss_orders','supplies-test'),{checked:true}));
  console.log('Integrated authorization assertions passed');
 } finally {await env.cleanup()}
