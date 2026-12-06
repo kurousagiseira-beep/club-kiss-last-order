@@ -25,6 +25,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  const old=a.data(),target=b?.data(),items=x.data()?.items||{},targetItems=y?.data()?.items||{};
  if(!old||old.state!=='open'||old.revision!==revision||!same(items,expectedItems))throw Error('移動元・会計情報が更新されています');
  if(to&&((target?.revision||0)!==targetRevision||target?.state==='open'||!same(targetItems,expectedTargetItems)||Object.values(targetItems).some(n=>Number(n)!==0)))throw Error('移動先に会計または注文があります');
+ if(!to){const archive=doc(db,'club_kiss_billing_archive',d+'_'+old.visitId);const previous=await tx.get(archive);if(previous.exists())throw Error('終了履歴が既に存在します');if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');tx.set(archive,{...old,items,closedAt:serverTimestamp()});}
  if(to){tx.set(dst,{...old,table:to,revision:targetRevision+1,state:'open',updatedAt:serverTimestamp()});tx.set(existing(to),{table:to,day:d,staff:old.staff,items,updatedAt:serverTimestamp()})}
  tx.update(src,{state:to?'moved':'closed',revision:revision+1,updatedAt:serverTimestamp()});
  tx.set(existing(from),{table:from,day:d,staff:old.staff,items:{},updatedAt:serverTimestamp()});
