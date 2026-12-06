@@ -87,7 +87,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  const snap=await tx.get(target),old=snap.data();
  // Production rules must permit create only for staff, never update. No order read required.
  if(role()!=='staff'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==order.visitId||old.revision!==context.record.revision)throw Error('会計が更新されています。再確認してください');
- tx.set(orderRef,{...order,createdAt:serverTimestamp(),checked:false});
+ tx.set(orderRef,{...order,creatorUid:uid,createdAt:serverTimestamp(),checked:false});
  tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
  });
  }
