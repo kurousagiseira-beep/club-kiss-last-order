@@ -100,7 +100,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==context.record.visitId||old.revision!==context.record.revision||!order||order.deleted||order.requestKind||order.visitId!==old.visitId||order.businessDay!==d||JSON.stringify(order.items)!==JSON.stringify(expected))throw Error('注文または会計が変更されています');
  let subtotal=0;
  if(!remove){if(!Array.isArray(items)||!items.length)throw Error('商品明細を確認してください');for(const item of items){const m=typeof item==='string'&&item.match(/^(.*?)\s*[×x]\s*(\d+)$/);const n=m&&Number(m[2]),price=m&&order.unitPrices?.[m[1].trim()];if(!m||!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(price)||price<0)throw Error('商品数量・単価を確認してください');subtotal+=n*price;if(!Number.isSafeInteger(subtotal))throw Error('金額が大きすぎます')}}
- tx.update(orderRef,remove?{deleted:true,billingTable:context.record.table}:{items,subtotal,billingTable:context.record.table});
+ tx.update(orderRef,remove?{deleted:true,billingTable:context.record.table}:{items,subtotal,served:{},editedAt:serverTimestamp(),billingTable:context.record.table});
  tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
  });
  }
