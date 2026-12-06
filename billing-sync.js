@@ -32,7 +32,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  const uid=auth.currentUser.uid,visitId=crypto.randomUUID();
  const {plan,guests,nominations,companions=0,unitPrices,staff}=fields;
  if(!['normal','quick'].includes(plan)||!Number.isInteger(guests)||guests<1||guests>100||!Number.isInteger(nominations)||nominations<0||nominations>guests||!Number.isInteger(companions)||companions<0||companions>guests||!unitPrices||typeof unitPrices!=='object'||Array.isArray(unitPrices)||Object.keys(unitPrices).length>200||Object.values(unitPrices).some(v=>!Number.isSafeInteger(v)||v<0))throw Error('会計入力が不正です');
- return runTransaction(db,async tx=>{const target=ref(d,t),snap=await tx.get(target),old=snap.exists()?snap.data():null;if(auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(!Number.isSafeInteger(revision)||revision<0||(old?.revision||0)!==revision)throw Error('別端末で更新されました。最新情報を確認してください');if(old&&old.state!=='open')throw Error('会計が終了しています');const next={plan,guests,nominations,companions,unitPrices,revision:revision+1,updatedAt:serverTimestamp()};if(old)tx.update(target,next);else tx.set(target,{...next,day:d,table:t,staff:String(staff||'').slice(0,100),visitId,state:'open'});return revision+1})
+ return runTransaction(db,async tx=>{const target=ref(d,t),snap=await tx.get(target),old=snap.exists()?snap.data():null;if(auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(!Number.isSafeInteger(revision)||revision<0||(old?.revision||0)!==revision)throw Error('別端末で更新されました。最新情報を確認してください');if(old&&old.state!=='open')throw Error('会計が終了しています');const next={plan,guests,nominations,companions,unitPrices,revision:revision+1,updatedAt:serverTimestamp()};if(old)tx.update(target,next);else tx.set(target,{...next,day:d,table:t,staff:String(staff||'').slice(0,100),visitId,orderIds:[],state:'open'});return revision+1})
  }
  // Staged admin operations: require cross-collection security rules before integration.
  async function manage({from,to,d,revision,targetRevision=0,expectedItems,expectedTargetItems={},invoice=null,expectedOrders=[]}){
@@ -47,7 +47,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  const old=a.data(),target=b?.data(),items=x.data()?.items||{},targetItems=y?.data()?.items||{};
  if(!old||old.state!=='open'||old.revision!==revision||!same(items,expectedItems))throw Error('移動元・会計情報が更新されています');
  if(to&&((target?.revision||0)!==targetRevision||target?.state==='open'||!same(targetItems,expectedTargetItems)||Object.values(targetItems).some(n=>Number(n)!==0)))throw Error('移動先に会計または注文があります');
- if(!to&&invoice!==null){if(!Array.isArray(expectedOrders)||expectedOrders.length>200)throw Error('注文一覧を確認してください');const ids=new Set();const rows=[];for(const o of expectedOrders){if(typeof o.id!=='string'||!o.id||ids.has(o.id))throw Error('注文IDが不正です');ids.add(o.id);const snap=await tx.get(doc(db,'club_kiss_orders',o.id));const actual=snap.data();if(!actual||actual.deleted||actual.requestKind||actual.visitId!==old.visitId||actual.businessDay!==d||JSON.stringify(actual.items)!==JSON.stringify(o.items)||!same(actual.unitPrices,o.unitPrices)||actual.subtotal!==o.subtotal)throw Error('ラストオーダーが変更されています');for(const item of actual.items){const m=item.match(/^(.*?)\s*[×x]\s*(\d+)$/);if(!m)throw Error('注文形式が不正です');const p=m[1].trim();rows.push({p,n:Number(m[2]),price:actual.unitPrices[p]})}}const canonical=rs=>JSON.stringify(rs.map(r=>JSON.stringify([r.p,r.n,r.price])).sort());if(canonical(rows)!==canonical(invoice.extra))throw Error('ラストオーダー明細が一致しません');}
+ if(!to&&invoice!==null){if(!Array.isArray(old.orderIds)||JSON.stringify([...old.orderIds].sort())!==JSON.stringify(expectedOrders.map(o=>o.id).sort()))throw Error('登録済み注文IDと会計明細が一致しません');if(!Array.isArray(expectedOrders)||expectedOrders.length>200)throw Error('注文一覧を確認してください');const ids=new Set();const rows=[];for(const o of expectedOrders){if(typeof o.id!=='string'||!o.id||ids.has(o.id))throw Error('注文IDが不正です');ids.add(o.id);const snap=await tx.get(doc(db,'club_kiss_orders',o.id));const actual=snap.data();if(!actual||actual.deleted||actual.requestKind||actual.visitId!==old.visitId||actual.businessDay!==d||JSON.stringify(actual.items)!==JSON.stringify(o.items)||!same(actual.unitPrices,o.unitPrices)||actual.subtotal!==o.subtotal)throw Error('ラストオーダーが変更されています');for(const item of actual.items){const m=item.match(/^(.*?)\s*[×x]\s*(\d+)$/);if(!m)throw Error('注文形式が不正です');const p=m[1].trim();rows.push({p,n:Number(m[2]),price:actual.unitPrices[p]})}}const canonical=rs=>JSON.stringify(rs.map(r=>JSON.stringify([r.p,r.n,r.price])).sort());if(canonical(rows)!==canonical(invoice.extra))throw Error('ラストオーダー明細が一致しません');}
  if(!to){const archive=doc(db,'club_kiss_billing_archive',d+'_'+old.visitId);const previous=await tx.get(archive);if(previous.exists())throw Error('終了履歴が既に存在します');if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(invoice!==null&&(invoice.version!==1||invoice.visitId!==old.visitId||invoice.businessDay!==d||invoice.revision!==old.revision||invoice.table!==from||invoice.plan!==old.plan||invoice.guests!==old.guests||invoice.nominations!==old.nominations||invoice.companions!==(old.companions??0)||!Number.isSafeInteger(invoice.total)||invoice.total<0))throw Error('確定会計情報が変更されています');if(invoice!==null){const verified=buildInvoiceSnapshot(old,invoice.existing,invoice.extra);const quantities=Object.create(null);for(const row of verified.existing){quantities[row.p]=(quantities[row.p]||0)+row.n;if(old.unitPrices?.[row.p]!==row.price)throw Error('注文済み商品の単価が一致しません')}const nonzero=o=>Object.fromEntries(Object.entries(o).filter(([,n])=>n!==0));if(!same(nonzero(quantities),nonzero(items)))throw Error('注文済み商品の数量が一致しません');for(const k of ['base','vip','companionFee','existingSubtotal','extraSubtotal','taxPercent','roundingUnit','total'])if(invoice[k]!==verified[k])throw Error('請求額の再計算結果が一致しません');invoice=verified;}tx.set(archive,{...old,items,...(invoice===null?{}:{invoice}),closedAt:serverTimestamp()});}
  if(to){tx.set(dst,{...old,table:to,revision:targetRevision+1,state:'open',updatedAt:serverTimestamp()});tx.set(existing(to),{table:to,day:d,staff:old.staff,items,updatedAt:serverTimestamp()})}
  tx.update(src,{state:to?'moved':'closed',revision:revision+1,updatedAt:serverTimestamp()});
@@ -64,7 +64,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');
  if(!old||!['closed','moved'].includes(old.state)||old.revision!==revision)throw Error('最新の終了済み会計を確認してください');
  if(Object.values(b.data()?.items||{}).some(n=>Number(n)!==0))throw Error('注文済み商品が残っています');
- tx.set(target,{day:d,table:t,staff:String(staff||'').slice(0,100),plan:'normal',guests:1,nominations:1,companions:0,unitPrices:{},visitId,revision:revision+1,state:'open',updatedAt:serverTimestamp()});
+ tx.set(target,{day:d,table:t,staff:String(staff||'').slice(0,100),plan:'normal',guests:1,nominations:1,companions:0,unitPrices:{},visitId,orderIds:[],revision:revision+1,state:'open',updatedAt:serverTimestamp()});
  return revision+1;
  });
  }
@@ -93,8 +93,9 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  }
  // Production rules must also enforce staff create only and scoped get.
  if(role()!=='staff'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==order.visitId||old.revision!==context.record.revision)throw Error('会計が更新されています。再確認してください');
+ if(!Array.isArray(old.orderIds)||old.orderIds.length>=200||old.orderIds.includes(id))throw Error('注文ID一覧を確認してください');
  tx.set(orderRef,{...order,creatorUid:uid,createdAt:serverTimestamp(),checked:false});
- tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
+ tx.update(target,{orderIds:[...old.orderIds,id],revision:old.revision+1,updatedAt:serverTimestamp()});
  });
  }
  async function reviseVisitOrder(id,context,expected,items,remove=false){
@@ -105,8 +106,9 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==context.record.visitId||old.revision!==context.record.revision||!order||order.deleted||order.requestKind||order.visitId!==old.visitId||order.businessDay!==d||JSON.stringify(order.items)!==JSON.stringify(expected))throw Error('注文または会計が変更されています');
  let subtotal=0;
  if(!remove){if(!Array.isArray(items)||!items.length)throw Error('商品明細を確認してください');for(const item of items){const m=typeof item==='string'&&item.match(/^(.*?)\s*[×x]\s*(\d+)$/);const n=m&&Number(m[2]),price=m&&order.unitPrices?.[m[1].trim()];if(!m||!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(price)||price<0)throw Error('商品数量・単価を確認してください');subtotal+=n*price;if(!Number.isSafeInteger(subtotal))throw Error('金額が大きすぎます')}}
+ if(!Array.isArray(old.orderIds)||!old.orderIds.includes(id))throw Error('注文ID一覧を確認してください');
  tx.update(orderRef,remove?{deleted:true,billingTable:context.record.table}:{items,subtotal,served:{},editedAt:serverTimestamp(),billingTable:context.record.table});
- tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
+ tx.update(target,{orderIds:remove?old.orderIds.filter(x=>x!==id):old.orderIds,revision:old.revision+1,updatedAt:serverTimestamp()});
  });
  }
  async function linkLegacyOrder(id,context,expected){
@@ -119,8 +121,9 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  let subtotal=0;
  for(const item of order.items||[]){const m=typeof item==='string'&&item.match(/^(.*?)\s*[×x]\s*(\d+)$/);const n=m&&Number(m[2]),price=m&&order.unitPrices?.[m[1].trim()];if(!m||!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(price)||price<0)throw Error('旧注文の単価を確認してください');subtotal+=n*price;}
  if(!order.items?.length||!Number.isSafeInteger(subtotal)||subtotal!==order.subtotal)throw Error('旧注文の金額が一致しません');
+ if(!Array.isArray(old.orderIds)||old.orderIds.length>=200||old.orderIds.includes(id))throw Error('注文ID一覧を確認してください');
  tx.update(orderRef,{visitId:old.visitId,businessDay:d,legacyLinkedAt:serverTimestamp()});
- tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
+ tx.update(target,{orderIds:[...old.orderIds,id],revision:old.revision+1,updatedAt:serverTimestamp()});
  });
  }
  function ordersForVisit(orders,record){
