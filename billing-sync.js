@@ -13,7 +13,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  return runTransaction(db,async tx=>{const target=ref(d,t),snap=await tx.get(target),old=snap.exists()?snap.data():null;if(auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(!Number.isSafeInteger(revision)||revision<0||(old?.revision||0)!==revision)throw Error('別端末で更新されました。最新情報を確認してください');if(old&&old.state!=='open')throw Error('会計が終了しています');const next={plan,guests,nominations,companions,unitPrices,revision:revision+1,updatedAt:serverTimestamp()};if(old)tx.update(target,next);else tx.set(target,{...next,day:d,table:t,staff:String(staff||'').slice(0,100),visitId,state:'open'});return revision+1})
  }
  // Staged admin operations: require cross-collection security rules before integration.
- async function manage({from,to,d,revision,targetRevision=0,expectedItems,expectedTargetItems={}}){
+ async function manage({from,to,d,revision,targetRevision=0,expectedItems,expectedTargetItems={},invoice=null}){
  if(role()!=='admin'||!navigator.onLine||d!==day())throw Error('管理者認証・通信・営業日を確認してください');
  if(to===from)throw Error('同じ卓には移動できません');
  const uid=auth.currentUser.uid,src=ref(d,from),dst=to?ref(d,to):null;
@@ -25,7 +25,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  const old=a.data(),target=b?.data(),items=x.data()?.items||{},targetItems=y?.data()?.items||{};
  if(!old||old.state!=='open'||old.revision!==revision||!same(items,expectedItems))throw Error('移動元・会計情報が更新されています');
  if(to&&((target?.revision||0)!==targetRevision||target?.state==='open'||!same(targetItems,expectedTargetItems)||Object.values(targetItems).some(n=>Number(n)!==0)))throw Error('移動先に会計または注文があります');
- if(!to){const archive=doc(db,'club_kiss_billing_archive',d+'_'+old.visitId);const previous=await tx.get(archive);if(previous.exists())throw Error('終了履歴が既に存在します');if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');tx.set(archive,{...old,items,closedAt:serverTimestamp()});}
+ if(!to){const archive=doc(db,'club_kiss_billing_archive',d+'_'+old.visitId);const previous=await tx.get(archive);if(previous.exists())throw Error('終了履歴が既に存在します');if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(invoice!==null&&(invoice.version!==1||invoice.visitId!==old.visitId||invoice.businessDay!==d||invoice.revision!==old.revision||invoice.table!==from||invoice.plan!==old.plan||invoice.guests!==old.guests||invoice.nominations!==old.nominations||invoice.companions!==(old.companions??0)||!Number.isSafeInteger(invoice.total)||invoice.total<0))throw Error('確定会計情報が変更されています');tx.set(archive,{...old,items,...(invoice===null?{}:{invoice}),closedAt:serverTimestamp()});}
  if(to){tx.set(dst,{...old,table:to,revision:targetRevision+1,state:'open',updatedAt:serverTimestamp()});tx.set(existing(to),{table:to,day:d,staff:old.staff,items,updatedAt:serverTimestamp()})}
  tx.update(src,{state:to?'moved':'closed',revision:revision+1,updatedAt:serverTimestamp()});
  tx.set(existing(from),{table:from,day:d,staff:old.staff,items:{},updatedAt:serverTimestamp()});
