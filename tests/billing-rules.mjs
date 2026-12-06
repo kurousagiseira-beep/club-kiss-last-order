@@ -1,7 +1,7 @@
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
 import {doc,setDoc,updateDoc,getDoc,getDocs,collection,deleteDoc,serverTimestamp,writeBatch} from 'firebase/firestore';
 import {readFileSync} from 'node:fs';
-const env=await initializeTestEnvironment({projectId:'demo-kiss-billing',firestore:{rules:readFileSync('tests/firestore.billing.rules','utf8')}});
+const env=await initializeTestEnvironment({projectId:'demo-kiss-billing',firestore:{rules:readFileSync('docs/firestore-integrated-candidate.rules','utf8')}});
 try {
  const ref=(ctx)=>doc(ctx.firestore(),'club_kiss_billing','2026-12-06_2');
  const staff=ref(env.authenticatedContext('staff',{email:'kurousagiseira+staff@gmail.com'}));
@@ -69,5 +69,21 @@ try {
  await assertSucceeds(saveExisting(5));
  await assertFails(setDoc(doc(staff.firestore,'club_kiss_existing','2026-12-06_2'),{...existingPayload,table:'2'}));
  await assertFails(deleteDoc(staffExisting));
- console.log('Authorization and atomic archive assertions passed');
+ for(const ctx of [staff,admin]){
+ const inv=doc(ctx.firestore,'inventory','test-item');
+ await assertSucceeds(setDoc(inv,{quantity:5}));
+ await assertSucceeds(getDoc(inv));
+ await assertSucceeds(deleteDoc(inv));
+ const help=doc(ctx.firestore,'club_kiss_help_requests','test-help');
+ await assertSucceeds(setDoc(help,{status:'open'}));
+ await assertSucceeds(updateDoc(help,{status:'done'}));
+ }
+ await assertFails(getDoc(doc(other.firestore,'inventory','test-item')));
+ const config=doc(admin.firestore,'club_kiss_config','test-config');
+ await assertSucceeds(setDoc(config,{enabled:true}));
+ await assertSucceeds(getDoc(doc(staff.firestore,'club_kiss_config','test-config')));
+ await assertFails(setDoc(doc(staff.firestore,'club_kiss_config','test-config'),{enabled:false}));
+ await assertSucceeds(setDoc(doc(admin.firestore,'club_kiss_admin_push_tokens','test-token'),{uid:'admin'}));
+ await assertFails(setDoc(doc(staff.firestore,'club_kiss_admin_push_tokens','test-token'),{uid:'staff'}));
+ console.log('Integrated authorization assertions passed');
 } finally {await env.cleanup()}
