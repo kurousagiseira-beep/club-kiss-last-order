@@ -110,7 +110,10 @@ match /club_kiss_orders/{orderId} {
  let p=/databases/$(database)/documents/club_kiss_billing/$(d.businessDay+"_"+d.table);
  return !resource.data.get("visitId",false) && !resource.data.get("deleted",false) && !resource.data.get("requestKind",false)
  && d.diff(resource.data).affectedKeys().hasOnly(["visitId","businessDay","legacyLinkedAt"])
- && d.legacyLinkedAt == request.time && exists(p)
+ && d.legacyLinkedAt == request.time && resource.data.createdAt is timestamp
+ && resource.data.items is list && resource.data.items.size() > 0
+ && resource.data.unitPrices is map && resource.data.subtotal is int && resource.data.subtotal >= 0
+ && exists(p)
  && get(p).data.state == "open" && get(p).data.visitId == d.visitId
  && getAfter(p).data.state == "open" && getAfter(p).data.visitId == d.visitId
  && getAfter(p).data.revision == get(p).data.revision + 1;
