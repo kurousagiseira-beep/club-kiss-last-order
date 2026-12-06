@@ -57,8 +57,9 @@ match /club_kiss_billing_archive/{archiveId} {
     let x = /databases/$(database)/documents/club_kiss_existing/$(d.day + "_" + d.table);
     return archiveId == d.day + "_" + d.visitId
       && d.closedAt == request.time
-      && d.diff(get(p).data).affectedKeys().hasOnly(["items","closedAt"])
+      && d.diff(get(p).data).affectedKeys().hasOnly(["items","closedAt","invoice"])
       && d.state == "open"
+      && (!("invoice" in d) || (d.invoice is map && d.invoice.version == 1 && d.invoice.visitId == d.visitId && d.invoice.businessDay == d.day && d.invoice.revision == d.revision && d.invoice.table == d.table && d.invoice.plan == d.plan && d.invoice.guests == d.guests && d.invoice.nominations == d.nominations && d.invoice.companions == d.companions && d.invoice.total is int && d.invoice.total >= 0 && d.invoice.companionFee == d.companions * 5000 && d.invoice.existing is list && d.invoice.extra is list))
       && d.items == (exists(x) ? get(x).data.items : {})
       && getAfter(p).data.state == "closed"
       && getAfter(p).data.visitId == d.visitId
