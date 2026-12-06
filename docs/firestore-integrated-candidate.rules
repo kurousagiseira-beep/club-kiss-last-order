@@ -12,8 +12,8 @@ match /club_kiss_billing/{recordId} {
   }
   function validBilling() {
     let d = request.resource.data;
-    return d.keys().hasAll(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","state","updatedAt"])
-      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","state","updatedAt"])
+    return d.keys().hasAll(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","orderIds","state","updatedAt"])
+      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","orderIds","state","updatedAt"])
       && d.day is string && d.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
       && d.table in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"]
       && recordId == d.day + "_" + d.table
@@ -24,24 +24,33 @@ match /club_kiss_billing/{recordId} {
       && d.companions is int && d.companions >= 0 && d.companions <= d.guests
       && d.unitPrices is map && d.unitPrices.size() <= 200
       && d.visitId is string && d.visitId.matches('[a-f0-9-]{36}')
+      && d.orderIds is list && d.orderIds.size() <= 200 && d.orderIds.toSet().size() == d.orderIds.size()
       && d.revision is int && d.revision >= 1
       && d.state in ["open","closed","moved"]
       && d.updatedAt == request.time;
   }
   allow read: if admin() || staff();
   allow create: if (admin() || staff()) && validBilling()
-    && request.resource.data.revision == 1 && request.resource.data.state == "open";
+    && request.resource.data.revision == 1 && request.resource.data.state == "open" && request.resource.data.orderIds.size() == 0;
   function archiveOnClose() {
     let p = /databases/$(database)/documents/club_kiss_billing_archive/$(resource.data.day + '_' + resource.data.visitId);
     return request.resource.data.state != 'closed' || resource.data.state == 'closed' || (!exists(p) && getAfter(p).data.closedAt == request.time && getAfter(p).data.visitId == resource.data.visitId);
+  }
+  function staffManifest(){
+    let before=resource.data.orderIds;
+    let after=request.resource.data.orderIds;
+    let added=after.toSet().difference(before.toSet());
+    let id=added.size()==1 ? after[after.size()-1] : "";
+    let p=/databases/$(database)/documents/club_kiss_orders/$(id);
+    return before==after || (after.size()==before.size()+1 && after.hasAll(before) && added.hasAll([id]) && id!="" && !exists(p) && getAfter(p).data.creatorUid==request.auth.uid && getAfter(p).data.visitId==resource.data.visitId && getAfter(p).data.businessDay==resource.data.day && getAfter(p).data.table==resource.data.table);
   }
   allow update: if validBilling() && archiveOnClose()
     && request.resource.data.revision == resource.data.revision + 1
     && request.resource.data.day == resource.data.day
     && request.resource.data.table == resource.data.table
-    && (admin() || (staff() && resource.data.state == "open"
+    && (admin() || (staff() && resource.data.state == "open" && staffManifest()
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-        ["plan","guests","nominations","companions","unitPrices","revision","updatedAt"])));
+        ["plan","guests","nominations","companions","unitPrices","orderIds","revision","updatedAt"])));
   allow delete: if false;
 }
 // Before deployment: validate per-product price values with a bounded schema or trusted backend.
@@ -105,10 +114,12 @@ match /club_kiss_orders/{orderId} {
  function activeVisit(){
  let d=request.resource.data;
  let p=/databases/$(database)/documents/club_kiss_billing/$(d.businessDay+"_"+d.table);
- return d.creatorUid == request.auth.uid && d.checked == false && d.createdAt == request.time
+ return !d.keys().hasAny(["requestKind","deleted"]) && d.creatorUid == request.auth.uid && d.checked == false && d.createdAt == request.time
  && exists(p) && get(p).data.state == "open" && get(p).data.visitId == d.visitId
  && getAfter(p).data.state == "open" && getAfter(p).data.visitId == d.visitId
- && getAfter(p).data.revision == get(p).data.revision + 1;
+ && getAfter(p).data.revision == get(p).data.revision + 1
+ && !get(p).data.orderIds.hasAny([orderId])
+ && getAfter(p).data.orderIds.hasAll([orderId]);
  }
  allow get: if admin() || (staff() && (!exists(/databases/$(database)/documents/club_kiss_orders/$(orderId)) || resource.data.creatorUid == request.auth.uid));
  allow list: if admin();
