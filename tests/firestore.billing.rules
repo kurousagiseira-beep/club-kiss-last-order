@@ -105,7 +105,17 @@ match /club_kiss_orders/{orderId} {
  && d.get("served",{}) is map
  && (!d.diff(resource.data).affectedKeys().hasAny(["checkedAt"]) || d.checkedAt == request.time);
  }
- allow update: if admin() && (activeEdit() || operationalUpdate());
+ function legacyLink(){
+ let d=request.resource.data;
+ let p=/databases/$(database)/documents/club_kiss_billing/$(d.businessDay+"_"+d.table);
+ return !resource.data.get("visitId",false) && !resource.data.get("deleted",false) && !resource.data.get("requestKind",false)
+ && d.diff(resource.data).affectedKeys().hasOnly(["visitId","businessDay","legacyLinkedAt"])
+ && d.legacyLinkedAt == request.time && exists(p)
+ && get(p).data.state == "open" && get(p).data.visitId == d.visitId
+ && getAfter(p).data.state == "open" && getAfter(p).data.visitId == d.visitId
+ && getAfter(p).data.revision == get(p).data.revision + 1;
+ }
+ allow update: if admin() && (activeEdit() || operationalUpdate() || legacyLink());
  allow delete: if false;
 }
 }}
