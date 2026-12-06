@@ -102,3 +102,15 @@ assert.equal(records.get(key('3')).revision,refreshed.record.revision);
 assert.equal(records.get('club_kiss_orders/atomic-test').subtotal,1000);
 
 assert.equal(records.get('club_kiss_orders/atomic-test').creatorUid,auth.currentUser.uid);
+
+await assert.rejects(sync.reviseVisitOrder('atomic-test',refreshed,atomicOrder.items,['緑茶 × 3']));
+auth.currentUser={uid:'admin',email:'kurousagiseira@gmail.com'};
+await sync.reviseVisitOrder('atomic-test',refreshed,atomicOrder.items,['緑茶 × 3']);
+assert.equal(records.get('club_kiss_orders/atomic-test').subtotal,1500);
+assert.equal(records.get(key('3')).revision,refreshed.record.revision+1);
+await assert.rejects(sync.reviseVisitOrder('atomic-test',refreshed,['緑茶 × 3'],[],true));
+const edited={ready:true,day:d,record:records.get(key('3'))};
+await sync.reviseVisitOrder('atomic-test',edited,['緑茶 × 3'],[],true);
+assert.equal(records.get('club_kiss_orders/atomic-test').deleted,true);
+assert.equal(records.get(key('3')).revision,edited.record.revision+1);
+console.log('Admin atomic edit and deletion tests passed');
