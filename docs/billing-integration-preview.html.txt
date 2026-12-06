@@ -368,7 +368,11 @@ async function prepareIntegratedCheckout(to){
  const expectedItems=x.data()?.items||{};
  const result={ready:true,from,d,revision:r.revision,expectedItems};
  if(to){const [y,z]=await Promise.all([getDocFromServer(billingRef(to)),getDocFromServer(existingRef(to))]);Object.assign(result,{targetReady:true,targetRevision:y.data()?.revision||0,expectedTargetItems:z.data()?.items||{}});}
- else{const snap=await getDocsFromServer(query(collection(db,'club_kiss_orders'),where('visitId','==',r.visitId)));const expectedOrders=snap.docs.map(v=>({...v.data(),id:v.id})).filter(o=>!o.deleted&&!o.requestKind);const extra=reviewedOrderRows(r,expectedOrders);const existing=Object.entries(expectedItems).filter(([,n])=>n!==0).map(([p,n])=>({p,n,price:r.unitPrices[p]}));Object.assign(result,{expectedOrders,invoice:buildInvoiceSnapshot(r,existing,extra)});}
+ else{
+ const legacy=await getDocsFromServer(query(collection(db,'club_kiss_orders'),where('table','==',from)));
+ const unresolved=legacy.docs.filter(v=>{const o=v.data();if(o.visitId||o.deleted||o.requestKind)return false;const ms=o.createdAt?.toMillis?.()||Date.parse(o.date);return !Number.isFinite(ms)||businessDay(ms)===d;});
+ if(unresolved.length)throw Error('旧形式の注文が '+unresolved.length+' 件あります。管理者による照合が必要です：'+unresolved.map(v=>v.id).join(', '));
+ const snap=await getDocsFromServer(query(collection(db,'club_kiss_orders'),where('visitId','==',r.visitId)));const expectedOrders=snap.docs.map(v=>({...v.data(),id:v.id})).filter(o=>!o.deleted&&!o.requestKind);const extra=reviewedOrderRows(r,expectedOrders);const existing=Object.entries(expectedItems).filter(([,n])=>n!==0).map(([p,n])=>({p,n,price:r.unitPrices[p]}));Object.assign(result,{expectedOrders,invoice:buildInvoiceSnapshot(r,existing,extra)});}
  if(auth.currentUser?.uid!==uid||integratedContext?.record?.revision!==r.revision||$('abTable').value!==from||businessDay()!==d)throw Error('会計が更新されています');
  return result;
 }
