@@ -50,5 +50,14 @@ try {
  await assertFails(getDoc(doc(env.authenticatedContext('second',{email:'kurousagiseira+staff@gmail.com'}).firestore(),'club_kiss_orders','test-order')));
  await assertFails(getDocs(collection(staff.firestore,'club_kiss_orders')));
  await assertSucceeds(getDocs(collection(admin.firestore,'club_kiss_orders')));
+ const adminOrder=doc(admin.firestore,'club_kiss_orders','test-order');
+ const adminActive=doc(admin.firestore,'club_kiss_billing','2026-12-06_3');
+ await assertFails(updateDoc(adminOrder,{items:['tea × 2'],subtotal:1000,billingTable:'3'}));
+ const edit=(fields,rev)=>{const b=writeBatch(admin.firestore);b.update(adminOrder,{billingTable:'3',...fields});b.update(adminActive,{revision:rev,updatedAt:serverTimestamp()});return b.commit()};
+ await assertFails(edit({creatorUid:'admin'},3));
+ await assertSucceeds(edit({items:['tea × 2'],subtotal:1000},3));
+ await assertFails(updateDoc(order,{deleted:true,billingTable:'3'}));
+ await assertSucceeds(edit({deleted:true},4));
+ await assertFails(edit({items:['tea × 1']},5));
  console.log('Authorization and atomic archive assertions passed');
 } finally {await env.cleanup()}
