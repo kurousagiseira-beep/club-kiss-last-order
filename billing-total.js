@@ -19,3 +19,18 @@ export function buildInvoiceSnapshot(record,existing,extra){
  const conditions={table:record.table,plan:record.plan,guests:record.guests,nominations:record.nominations,companions:record.companions??0};
  return {version:1,visitId:record.visitId,businessDay:record.day,revision:record.revision,...conditions,existing:a,extra:b,...calculateInvoice({...conditions,existing:a,extra:b})};
 }
+
+ // Only server-confirmed visit orders may be passed here. Legacy orders require reconciliation.
+export function reviewedOrderRows(record,orders){
+ if(!record?.visitId||!Array.isArray(orders))throw Error('注文情報を確認してください');
+ const ids=new Set(),rows=[];
+ for(const o of orders){
+ if(o.deleted||o.requestKind)continue;
+ if(o.visitId!==record.visitId||o.businessDay!==record.day||typeof o.id!=='string'||!o.id||ids.has(o.id)||!Array.isArray(o.items)||!o.unitPrices)throw Error('注文の来店ID・単価を確認してください');
+ ids.add(o.id);
+ let subtotal=0;
+ for(const item of o.items){const m=typeof item==='string'&&item.match(/^(.*?)\s*[×x]\s*(\d+)$/);if(!m)throw Error('注文明細が不正です');const p=m[1].trim(),n=Number(m[2]),price=o.unitPrices[p];if(!p||!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(price)||price<0)throw Error('注文単価・数量が不正です');subtotal+=n*price;if(!Number.isSafeInteger(subtotal))throw Error('注文金額が大きすぎます');rows.push({p,n,price});}
+ if(subtotal!==o.subtotal)throw Error('注文小計が一致しません');
+ }
+ return rows;
+}
