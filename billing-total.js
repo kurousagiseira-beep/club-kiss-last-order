@@ -10,3 +10,12 @@ export function calculateInvoice({table,plan,guests,nominations,companions=0,exi
  if(!Number.isSafeInteger(total))throw Error('金額が大きすぎます');
  return {base,vip,companions,companionFee,existingSubtotal,extraSubtotal,taxPercent:32,roundingUnit:1000,total};
 }
+
+ // Build an immutable snapshot from explicitly reviewed rows, not today's price list.
+export function buildInvoiceSnapshot(record,existing,extra){
+ if(!record?.visitId||record.state!=='open')throw Error('営業中の会計を確認してください');
+ const copy=rows=>{if(!Array.isArray(rows)||rows.length>200)throw Error('商品明細を確認してください');return rows.map(r=>{if(typeof r.p!=='string'||!r.p.trim()||r.p.length>200)throw Error('商品名が不正です');return {p:r.p,n:r.n,price:r.price}})};
+ const a=copy(existing),b=copy(extra);
+ const conditions={table:record.table,plan:record.plan,guests:record.guests,nominations:record.nominations,companions:record.companions??0};
+ return {version:1,visitId:record.visitId,businessDay:record.day,revision:record.revision,...conditions,existing:a,extra:b,...calculateInvoice({...conditions,existing:a,extra:b})};
+}
