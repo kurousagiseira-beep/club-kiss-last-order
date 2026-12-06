@@ -1,5 +1,5 @@
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,setDoc,updateDoc,getDoc,deleteDoc,serverTimestamp} from 'firebase/firestore';
+import {doc,setDoc,updateDoc,getDoc,deleteDoc,serverTimestamp,writeBatch} from 'firebase/firestore';
 import {readFileSync} from 'node:fs';
 const env=await initializeTestEnvironment({projectId:'demo-kiss-billing',firestore:{rules:readFileSync('tests/firestore.billing.rules','utf8')}});
 try {
@@ -18,8 +18,18 @@ try {
  await assertFails(updateDoc(staff,{state:'closed',revision:2,updatedAt:serverTimestamp()}));
  await assertFails(updateDoc(staff,{guests:2,revision:1,updatedAt:serverTimestamp()}));
  await assertSucceeds(updateDoc(staff,{guests:2,revision:2,updatedAt:serverTimestamp()}));
- await assertSucceeds(updateDoc(admin,{state:'closed',revision:3,updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(admin,{state:'closed',revision:3,updatedAt:serverTimestamp()}));
+ const archive=doc(admin.firestore,'club_kiss_billing_archive','2026-12-06_'+data.visitId);
+ const existing=doc(admin.firestore,'club_kiss_existing','2026-12-06_2');
+ const old=(await getDoc(admin)).data();
+ const batch=writeBatch(admin.firestore);
+ batch.set(archive,{...old,items:{},closedAt:serverTimestamp()});
+ batch.update(admin,{state:'closed',revision:3,updatedAt:serverTimestamp()});
+ batch.set(existing,{items:{}});
+ await assertSucceeds(batch.commit());
+ await assertFails(deleteDoc(archive));
+ await assertFails(getDoc(doc(staff.firestore,'club_kiss_billing_archive','2026-12-06_'+data.visitId)));
  await assertFails(updateDoc(staff,{guests:3,revision:4,updatedAt:serverTimestamp()}));
  await assertFails(deleteDoc(admin));
- console.log('12 authorization assertions passed');
+ console.log('Authorization and atomic archive assertions passed');
 } finally {await env.cleanup()}
