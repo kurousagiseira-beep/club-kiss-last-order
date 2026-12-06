@@ -74,4 +74,20 @@ match /club_kiss_billing_archive/{archiveId} {
 match /club_kiss_existing/{id} {
  allow read, write: if request.auth != null && request.auth.token.email == 'kurousagiseira@gmail.com';
 }
+match /club_kiss_orders/{orderId} {
+ function admin(){return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";}
+ function staff(){return request.auth != null && request.auth.token.email == "kurousagiseira+staff@gmail.com";}
+ function activeVisit(){
+ let d=request.resource.data;
+ let p=/databases/$(database)/documents/club_kiss_billing/$(d.businessDay+"_"+d.table);
+ return d.creatorUid == request.auth.uid && d.checked == false && d.createdAt == request.time
+ && exists(p) && get(p).data.state == "open" && get(p).data.visitId == d.visitId
+ && getAfter(p).data.state == "open" && getAfter(p).data.visitId == d.visitId
+ && getAfter(p).data.revision == get(p).data.revision + 1;
+ }
+ allow get: if admin() || (staff() && (!exists(/databases/$(database)/documents/club_kiss_orders/$(orderId)) || resource.data.creatorUid == request.auth.uid));
+ allow list: if admin();
+ allow create: if staff() && activeVisit();
+ allow update, delete: if false;
+}
 }}
