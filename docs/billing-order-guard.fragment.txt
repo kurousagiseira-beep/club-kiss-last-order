@@ -17,3 +17,17 @@ function activeBillingVisit() {
 // against the actual request schema before deployment.
 // Existing untagged orders require explicit legacy reconciliation; never
 // automatically assign them to a newly reopened visit.
+
+// For the existing club_kiss_orders match, retain administrator read access.
+// Staff may get a single order only if its immutable creatorUid matches auth.uid.
+// Never grant staff list access. A missing document may be read by staff for
+// the transaction's duplicate check; no existing third-party data is exposed.
+function staffOrderGet() {
+  return request.auth != null
+    && request.auth.token.email == "kurousagiseira+staff@gmail.com"
+    && (!exists(/databases/$(database)/documents/club_kiss_orders/$(orderId))
+        || resource.data.creatorUid == request.auth.uid);
+}
+// Add staffOrderGet() to allow get, not allow list.
+// Require creatorUid == request.auth.uid on new product orders;
+// administrator edits must preserve creatorUid, visitId and businessDay.
