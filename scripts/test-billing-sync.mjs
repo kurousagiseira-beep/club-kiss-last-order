@@ -33,3 +33,12 @@ navigator.onLine=false;
 await assert.rejects(sync.save('3',d,3,fields));
 navigator.onLine=true;
 console.log('Billing lifecycle and rejection mock tests passed');
+
+const reopened={ready:true,day:d,record:records.get(key('3'))};
+const fresh=sync.attachOrder({table:'3'},reopened);
+assert.equal(sync.validateDraftVisit(fresh,reopened),true);
+assert.throws(()=>sync.validateDraftVisit({...order,table:'3'},reopened));
+assert.throws(()=>sync.validateDraftVisit(fresh,{...reopened,ready:false}));
+assert.throws(()=>sync.validateDraftVisit({...fresh,businessDay:'2000-01-01'},reopened));
+assert.deepEqual(sync.ordersForVisit([order,fresh,{...fresh,deleted:true},{...fresh,requestKind:'help'},{table:'3'}],reopened.record),[fresh]);
+console.log('Visit isolation and stale draft tests passed');
