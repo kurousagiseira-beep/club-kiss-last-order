@@ -95,3 +95,8 @@ assert.equal(records.get(key('3')).revision,atomicContext.record.revision+1);
 await assert.rejects(sync.submitVisitOrder('stale-order',atomicOrder,atomicContext));
 assert.equal(records.has('club_kiss_orders/stale-order'),false);
 console.log('Atomic order and stale revision tests passed');
+
+const refreshed={ready:true,day:d,record:records.get(key('3'))};
+await assert.rejects(sync.submitVisitOrder('atomic-test',atomicOrder,refreshed),/登録済み/);
+assert.equal(records.get(key('3')).revision,refreshed.record.revision);
+assert.equal(records.get('club_kiss_orders/atomic-test').subtotal,1000);
