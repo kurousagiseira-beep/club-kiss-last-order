@@ -109,9 +109,23 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
  });
  }
+ async function linkLegacyOrder(id,context,expected){
+ if(role()!=='admin'||!navigator.onLine||!context?.ready||context.day!==day()||context.record?.state!=='open'||typeof id!=='string'||!id||id.includes('/'))throw Error('管理者認証と営業中会計を確認してください');
+ const uid=auth.currentUser.uid,d=context.day,target=ref(d,context.record.table),orderRef=doc(db,'club_kiss_orders',id);
+ return runTransaction(db,async tx=>{
+ const [a,b]=await Promise.all([tx.get(target),tx.get(orderRef)]),old=a.data(),order=b.data();
+ const ms=order?.createdAt?.toMillis?.()||Date.parse(order?.date);
+ if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==context.record.visitId||old.revision!==context.record.revision||!order||order.visitId||order.deleted||order.requestKind||!Number.isFinite(ms)||new Date(ms-9*3600000).toISOString().slice(0,10)!==d||order.table!==old.table||JSON.stringify(order.items)!==JSON.stringify(expected))throw Error('旧注文または会計の照合に失敗しました');
+ let subtotal=0;
+ for(const item of order.items||[]){const m=typeof item==='string'&&item.match(/^(.*?)\s*[×x]\s*(\d+)$/);const n=m&&Number(m[2]),price=m&&order.unitPrices?.[m[1].trim()];if(!m||!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(price)||price<0)throw Error('旧注文の単価を確認してください');subtotal+=n*price;}
+ if(!order.items?.length||!Number.isSafeInteger(subtotal)||subtotal!==order.subtotal)throw Error('旧注文の金額が一致しません');
+ tx.update(orderRef,{visitId:old.visitId,businessDay:d,legacyLinkedAt:serverTimestamp()});
+ tx.update(target,{revision:old.revision+1,updatedAt:serverTimestamp()});
+ });
+ }
  function ordersForVisit(orders,record){
  if(!record?.visitId)return [];
  return orders.filter(o=>!o.deleted&&!o.requestKind&&o.businessDay===record.day&&o.visitId===record.visitId);
  }
- return {watch,save,day,manage,reopen,attachOrder,ordersForVisit,validateDraftVisit,submitVisitOrder,reviseVisitOrder};
+ return {watch,save,day,manage,reopen,attachOrder,ordersForVisit,validateDraftVisit,submitVisitOrder,reviseVisitOrder,linkLegacyOrder};
 }
