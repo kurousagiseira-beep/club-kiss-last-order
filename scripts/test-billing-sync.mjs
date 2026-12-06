@@ -49,7 +49,7 @@ assert.deepEqual(sync.ordersForVisit([order,fresh,{...fresh,deleted:true},{...fr
 console.log('Visit isolation and stale draft tests passed');
 
 const invoiceSource=await readFile(new URL('../billing-total.js',import.meta.url),'utf8');
-const {calculateInvoice}=await import('data:text/javascript;base64,'+Buffer.from(invoiceSource).toString('base64'));
+const {calculateInvoice,buildInvoiceSnapshot}=await import('data:text/javascript;base64,'+Buffer.from(invoiceSource).toString('base64'));
 const baseInvoice={table:'2',plan:'normal',guests:1,nominations:1,existing:[],extra:[]};
 assert.equal(calculateInvoice(baseInvoice).total,7000);
 assert.equal(calculateInvoice({...baseInvoice,table:'VIP1'}).total,33000);
@@ -66,3 +66,14 @@ assert.equal(calculateInvoice({...baseInvoice,plan:'quick',table:'VIP1',companio
 assert.throws(()=>calculateInvoice({...baseInvoice,companions:2}));
 assert.throws(()=>calculateInvoice({...baseInvoice,companions:-1}));
 console.log('Companion fee tests passed');
+
+const invoiceRecord={...baseInvoice,visitId:'test-visit',day:d,revision:2,state:'open',companions:1};
+const reviewed=[{p:'緑茶',n:2,price:500}];
+const frozenInvoice=buildInvoiceSnapshot(invoiceRecord,reviewed,[]);
+reviewed[0].price=9000;
+assert.equal(frozenInvoice.existing[0].price,500);
+assert.equal(frozenInvoice.total,15000);
+assert.equal(frozenInvoice.companionFee,5000);
+assert.throws(()=>buildInvoiceSnapshot({...invoiceRecord,state:'closed'},[],[]));
+assert.throws(()=>buildInvoiceSnapshot(invoiceRecord,[{p:'',n:1,price:100}],[]));
+console.log('Invoice snapshot tests passed');
