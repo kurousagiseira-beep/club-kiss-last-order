@@ -1,4 +1,26 @@
 // Staged module: not loaded by production index.html yet.
+// Staged calculator; rows must be explicitly reconciled before final checkout.
+function calculateInvoice({table,plan,guests,nominations,companions=0,existing,extra}){
+ if(!['2','3','4','5','6','7','8','9','VIP1','VIP2','VIP3'].includes(table)||!['normal','quick'].includes(plan)||!Number.isSafeInteger(guests)||guests<1||!Number.isSafeInteger(nominations)||nominations<0||nominations>guests||!Number.isSafeInteger(companions)||companions<0||companions>guests)throw Error('会計条件が不正です');
+ const sum=rows=>{if(!Array.isArray(rows))throw Error('商品情報が不正です');return rows.reduce((a,r)=>{if(!Number.isSafeInteger(r.n)||r.n<0||!Number.isSafeInteger(r.price)||r.price<0)throw Error('数量・単価を確認してください');const next=a+r.n*r.price;if(!Number.isSafeInteger(next))throw Error('金額が大きすぎます');return next},0)};
+ const quick=plan==='quick',base=quick?guests*10000:guests*3000+nominations*2000,vip=table.startsWith('VIP')?20000:0,existingSubtotal=sum(existing),extraSubtotal=sum(extra);
+ const companionFee=companions*5000;
+ const taxable=(quick?0:base)+vip+companionFee+existingSubtotal+extraSubtotal;
+ if(!Number.isSafeInteger(taxable*132))throw Error('金額が大きすぎます');
+ const total=(quick?base:0)+Math.ceil(taxable*132/100000)*1000;
+ if(!Number.isSafeInteger(total))throw Error('金額が大きすぎます');
+ return {base,vip,companions,companionFee,existingSubtotal,extraSubtotal,taxPercent:32,roundingUnit:1000,total};
+}
+
+ // Build an immutable snapshot from explicitly reviewed rows, not today's price list.
+function buildInvoiceSnapshot(record,existing,extra){
+ if(!record?.visitId||record.state!=='open')throw Error('営業中の会計を確認してください');
+ const copy=rows=>{if(!Array.isArray(rows)||rows.length>200)throw Error('商品明細を確認してください');return rows.map(r=>{if(typeof r.p!=='string'||!r.p.trim()||r.p.length>200)throw Error('商品名が不正です');return {p:r.p,n:r.n,price:r.price}})};
+ const a=copy(existing),b=copy(extra);
+ const conditions={table:record.table,plan:record.plan,guests:record.guests,nominations:record.nominations,companions:record.companions??0};
+ return {version:1,visitId:record.visitId,businessDay:record.day,revision:record.revision,...conditions,existing:a,extra:b,...calculateInvoice({...conditions,existing:a,extra:b})};
+}
+
 export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverTimestamp}){
  const tables=['2','3','4','5','6','7','8','9','VIP1','VIP2','VIP3'];
  const day=()=>new Date(Date.now()-9*3600000).toISOString().slice(0,10);
@@ -25,7 +47,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  const old=a.data(),target=b?.data(),items=x.data()?.items||{},targetItems=y?.data()?.items||{};
  if(!old||old.state!=='open'||old.revision!==revision||!same(items,expectedItems))throw Error('移動元・会計情報が更新されています');
  if(to&&((target?.revision||0)!==targetRevision||target?.state==='open'||!same(targetItems,expectedTargetItems)||Object.values(targetItems).some(n=>Number(n)!==0)))throw Error('移動先に会計または注文があります');
- if(!to){const archive=doc(db,'club_kiss_billing_archive',d+'_'+old.visitId);const previous=await tx.get(archive);if(previous.exists())throw Error('終了履歴が既に存在します');if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(invoice!==null&&(invoice.version!==1||invoice.visitId!==old.visitId||invoice.businessDay!==d||invoice.revision!==old.revision||invoice.table!==from||invoice.plan!==old.plan||invoice.guests!==old.guests||invoice.nominations!==old.nominations||invoice.companions!==(old.companions??0)||!Number.isSafeInteger(invoice.total)||invoice.total<0))throw Error('確定会計情報が変更されています');tx.set(archive,{...old,items,...(invoice===null?{}:{invoice}),closedAt:serverTimestamp()});}
+ if(!to){const archive=doc(db,'club_kiss_billing_archive',d+'_'+old.visitId);const previous=await tx.get(archive);if(previous.exists())throw Error('終了履歴が既に存在します');if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(invoice!==null&&(invoice.version!==1||invoice.visitId!==old.visitId||invoice.businessDay!==d||invoice.revision!==old.revision||invoice.table!==from||invoice.plan!==old.plan||invoice.guests!==old.guests||invoice.nominations!==old.nominations||invoice.companions!==(old.companions??0)||!Number.isSafeInteger(invoice.total)||invoice.total<0))throw Error('確定会計情報が変更されています');if(invoice!==null){const verified=buildInvoiceSnapshot(old,invoice.existing,invoice.extra);const quantities=Object.create(null);for(const row of verified.existing){quantities[row.p]=(quantities[row.p]||0)+row.n;if(old.unitPrices?.[row.p]!==row.price)throw Error('注文済み商品の単価が一致しません')}const nonzero=o=>Object.fromEntries(Object.entries(o).filter(([,n])=>n!==0));if(!same(nonzero(quantities),nonzero(items)))throw Error('注文済み商品の数量が一致しません');for(const k of ['base','vip','companionFee','existingSubtotal','extraSubtotal','taxPercent','roundingUnit','total'])if(invoice[k]!==verified[k])throw Error('請求額の再計算結果が一致しません');invoice=verified;}tx.set(archive,{...old,items,...(invoice===null?{}:{invoice}),closedAt:serverTimestamp()});}
  if(to){tx.set(dst,{...old,table:to,revision:targetRevision+1,state:'open',updatedAt:serverTimestamp()});tx.set(existing(to),{table:to,day:d,staff:old.staff,items,updatedAt:serverTimestamp()})}
  tx.update(src,{state:to?'moved':'closed',revision:revision+1,updatedAt:serverTimestamp()});
  tx.set(existing(from),{table:from,day:d,staff:old.staff,items:{},updatedAt:serverTimestamp()});
