@@ -59,3 +59,10 @@ assert.equal(calculateInvoice({...baseInvoice,existing:[{n:2,price:500}],extra:[
 assert.equal(calculateInvoice({...baseInvoice,guests:2,nominations:0,existing:[{n:1,price:19000}]}).total,33000);
 for(const bad of [{guests:0},{nominations:2},{table:'1'},{plan:'other'},{extra:[{n:-1,price:100}]},{extra:[{n:1,price:1.5}]},{extra:[{n:2,price:Number.MAX_SAFE_INTEGER}]}])assert.throws(()=>calculateInvoice({...baseInvoice,...bad}));
 console.log('Invoice calculation: 13 assertions passed');
+
+assert.equal(calculateInvoice({...baseInvoice,companions:1}).total,14000);
+assert.equal(calculateInvoice({...baseInvoice,plan:'quick',companions:1}).total,17000);
+assert.equal(calculateInvoice({...baseInvoice,plan:'quick',table:'VIP1',companions:1}).total,43000);
+assert.throws(()=>calculateInvoice({...baseInvoice,companions:2}));
+assert.throws(()=>calculateInvoice({...baseInvoice,companions:-1}));
+console.log('Companion fee tests passed');
