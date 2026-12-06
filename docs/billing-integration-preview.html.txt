@@ -310,7 +310,9 @@ function drawHistory(){if(isAdmin&&adminPage==='bill')abRefreshNotice();
      try{await reviseIntegratedOrder(o,updated,updated.length===0)}
      catch(e){alert('削除できません：'+e.message)}finally{remove.disabled=false}
     };
-    controls.append(edit,remove);line.append(controls);
+    controls.append(edit,remove);
+ if(!o.visitId&&!o.requestKind&&!o.deleted){const link=el('button','旧注文を会計に紐づける');link.onclick=async()=>{link.disabled=true;try{const uid=auth.currentUser?.uid,d=businessDay();const snap=await getDocFromServer(doc(db,'club_kiss_billing',d+'_'+o.table));const record=snap.data();if(!isAdmin||auth.currentUser?.uid!==uid||record?.state!=='open')throw Error('営業中の共有会計がありません');if(!confirm(o.table+'卓の現在の来店に注文 '+o.id+' を紐づけますか？商品・金額を確認してください。'))return;await billingSync.linkLegacyOrder(o.id,{ready:true,day:d,record},o.items);alert('紐づけ完了')}catch(e){alert(e.message)}finally{link.disabled=false}};controls.append(link)}
+ line.append(controls);
    }
    items.append(line);
   });
