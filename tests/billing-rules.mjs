@@ -25,7 +25,7 @@ try {
  const existing=doc(admin.firestore,'club_kiss_existing','2026-12-06_2');
  const old=(await getDoc(admin)).data();
  const invoice={version:1,visitId:old.visitId,businessDay:old.day,revision:old.revision,table:old.table,plan:old.plan,guests:old.guests,nominations:old.nominations,companions:old.companions,companionFee:5000,existing:[],extra:[],total:15000};
- const close=(inv)=>{const batch=writeBatch(admin.firestore);batch.set(archive,{...old,items:{},invoice:inv,closedAt:serverTimestamp()});batch.update(admin,{state:'closed',revision:3,updatedAt:serverTimestamp()});batch.set(existing,{items:{}});return batch.commit()};
+ const close=(inv)=>{const batch=writeBatch(admin.firestore);batch.set(archive,{...old,items:{},invoice:inv,closedAt:serverTimestamp()});batch.update(admin,{state:'closed',revision:3,updatedAt:serverTimestamp()});batch.set(existing,{table:'2',day:data.day,staff:'test',items:{},updatedAt:serverTimestamp()});return batch.commit()};
  await assertFails(close({...invoice,companionFee:0}));
  await assertFails(close({...invoice,visitId:'wrong'}));
  await assertFails(close({...invoice,total:-1}));
@@ -59,5 +59,15 @@ try {
  await assertFails(updateDoc(order,{deleted:true,billingTable:'3'}));
  await assertSucceeds(edit({deleted:true},4));
  await assertFails(edit({items:['tea × 1']},5));
+ const staffExisting=doc(staff.firestore,'club_kiss_existing','2026-12-06_3');
+ const existingPayload={table:'3',day:data.day,staff:'test',items:{tea:2},updatedAt:serverTimestamp()};
+ await assertSucceeds(getDoc(staffExisting));
+ await assertFails(setDoc(staffExisting,existingPayload));
+ const saveExisting=(rev,fields={})=>{const b=writeBatch(staff.firestore);b.set(staffExisting,{...existingPayload,...fields});b.update(active,{revision:rev,updatedAt:serverTimestamp()});return b.commit()};
+ await assertFails(saveExisting(4));
+ await assertFails(saveExisting(5,{table:'4'}));
+ await assertSucceeds(saveExisting(5));
+ await assertFails(setDoc(doc(staff.firestore,'club_kiss_existing','2026-12-06_2'),{...existingPayload,table:'2'}));
+ await assertFails(deleteDoc(staffExisting));
  console.log('Authorization and atomic archive assertions passed');
 } finally {await env.cleanup()}
