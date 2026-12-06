@@ -11,8 +11,8 @@ match /club_kiss_billing/{recordId} {
   }
   function validBilling() {
     let d = request.resource.data;
-    return d.keys().hasAll(["day","table","staff","plan","guests","nominations","unitPrices","revision","visitId","state","updatedAt"])
-      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","unitPrices","revision","visitId","state","updatedAt"])
+    return d.keys().hasAll(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","state","updatedAt"])
+      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","state","updatedAt"])
       && d.day is string && d.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
       && d.table in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"]
       && recordId == d.day + "_" + d.table
@@ -20,6 +20,7 @@ match /club_kiss_billing/{recordId} {
       && d.plan in ["normal","quick"]
       && d.guests is int && d.guests >= 1 && d.guests <= 100
       && d.nominations is int && d.nominations >= 0 && d.nominations <= d.guests
+      && d.companions is int && d.companions >= 0 && d.companions <= d.guests
       && d.unitPrices is map && d.unitPrices.size() <= 200
       && d.visitId is string && d.visitId.matches('[a-f0-9-]{36}')
       && d.revision is int && d.revision >= 1
@@ -39,7 +40,7 @@ match /club_kiss_billing/{recordId} {
     && request.resource.data.table == resource.data.table
     && (admin() || (staff() && resource.data.state == "open"
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-        ["plan","guests","nominations","unitPrices","revision","updatedAt"])));
+        ["plan","guests","nominations","companions","unitPrices","revision","updatedAt"])));
   allow delete: if false;
 }
 // Before deployment: validate per-product price values with a bounded schema or trusted backend.
