@@ -8,9 +8,9 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  async function save(t,d,revision,fields){
  if(!role()||!navigator.onLine||d!==day())throw Error('認証・通信・営業日を確認してください');
  const uid=auth.currentUser.uid,visitId=crypto.randomUUID();
- const {plan,guests,nominations,unitPrices,staff}=fields;
- if(!['normal','quick'].includes(plan)||!Number.isInteger(guests)||guests<1||guests>100||!Number.isInteger(nominations)||nominations<0||nominations>guests||!unitPrices||typeof unitPrices!=='object'||Array.isArray(unitPrices)||Object.keys(unitPrices).length>200||Object.values(unitPrices).some(v=>!Number.isSafeInteger(v)||v<0))throw Error('会計入力が不正です');
- return runTransaction(db,async tx=>{const target=ref(d,t),snap=await tx.get(target),old=snap.exists()?snap.data():null;if(auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(!Number.isSafeInteger(revision)||revision<0||(old?.revision||0)!==revision)throw Error('別端末で更新されました。最新情報を確認してください');if(old&&old.state!=='open')throw Error('会計が終了しています');const next={plan,guests,nominations,unitPrices,revision:revision+1,updatedAt:serverTimestamp()};if(old)tx.update(target,next);else tx.set(target,{...next,day:d,table:t,staff:String(staff||'').slice(0,100),visitId,state:'open'});return revision+1})
+ const {plan,guests,nominations,companions=0,unitPrices,staff}=fields;
+ if(!['normal','quick'].includes(plan)||!Number.isInteger(guests)||guests<1||guests>100||!Number.isInteger(nominations)||nominations<0||nominations>guests||!Number.isInteger(companions)||companions<0||companions>guests||!unitPrices||typeof unitPrices!=='object'||Array.isArray(unitPrices)||Object.keys(unitPrices).length>200||Object.values(unitPrices).some(v=>!Number.isSafeInteger(v)||v<0))throw Error('会計入力が不正です');
+ return runTransaction(db,async tx=>{const target=ref(d,t),snap=await tx.get(target),old=snap.exists()?snap.data():null;if(auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');if(!Number.isSafeInteger(revision)||revision<0||(old?.revision||0)!==revision)throw Error('別端末で更新されました。最新情報を確認してください');if(old&&old.state!=='open')throw Error('会計が終了しています');const next={plan,guests,nominations,companions,unitPrices,revision:revision+1,updatedAt:serverTimestamp()};if(old)tx.update(target,next);else tx.set(target,{...next,day:d,table:t,staff:String(staff||'').slice(0,100),visitId,state:'open'});return revision+1})
  }
  // Staged admin operations: require cross-collection security rules before integration.
  async function manage({from,to,d,revision,targetRevision=0,expectedItems,expectedTargetItems={}}){
@@ -41,7 +41,7 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  if(role()!=='admin'||auth.currentUser?.uid!==uid||day()!==d)throw Error('認証または営業日が変更されました');
  if(!old||!['closed','moved'].includes(old.state)||old.revision!==revision)throw Error('最新の終了済み会計を確認してください');
  if(Object.values(b.data()?.items||{}).some(n=>Number(n)!==0))throw Error('注文済み商品が残っています');
- tx.set(target,{day:d,table:t,staff:String(staff||'').slice(0,100),plan:'normal',guests:1,nominations:1,unitPrices:{},visitId,revision:revision+1,state:'open',updatedAt:serverTimestamp()});
+ tx.set(target,{day:d,table:t,staff:String(staff||'').slice(0,100),plan:'normal',guests:1,nominations:1,companions:0,unitPrices:{},visitId,revision:revision+1,state:'open',updatedAt:serverTimestamp()});
  return revision+1;
  });
  }
