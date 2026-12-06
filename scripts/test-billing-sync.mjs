@@ -47,3 +47,15 @@ assert.throws(()=>sync.validateDraftVisit(fresh,{...reopened,ready:false}));
 assert.throws(()=>sync.validateDraftVisit({...fresh,businessDay:'2000-01-01'},reopened));
 assert.deepEqual(sync.ordersForVisit([order,fresh,{...fresh,deleted:true},{...fresh,requestKind:'help'},{table:'3'}],reopened.record),[fresh]);
 console.log('Visit isolation and stale draft tests passed');
+
+const invoiceSource=await readFile(new URL('../billing-total.js',import.meta.url),'utf8');
+const {calculateInvoice}=await import('data:text/javascript;base64,'+Buffer.from(invoiceSource).toString('base64'));
+const baseInvoice={table:'2',plan:'normal',guests:1,nominations:1,existing:[],extra:[]};
+assert.equal(calculateInvoice(baseInvoice).total,7000);
+assert.equal(calculateInvoice({...baseInvoice,table:'VIP1'}).total,33000);
+assert.equal(calculateInvoice({...baseInvoice,plan:'quick'}).total,10000);
+assert.equal(calculateInvoice({...baseInvoice,plan:'quick',table:'VIP2'}).total,37000);
+assert.equal(calculateInvoice({...baseInvoice,existing:[{n:2,price:500}],extra:[{n:1,price:1000}]}).total,10000);
+assert.equal(calculateInvoice({...baseInvoice,guests:2,nominations:0,existing:[{n:1,price:19000}]}).total,33000);
+for(const bad of [{guests:0},{nominations:2},{table:'1'},{plan:'other'},{extra:[{n:-1,price:100}]},{extra:[{n:1,price:1.5}]},{extra:[{n:2,price:Number.MAX_SAFE_INTEGER}]}])assert.throws(()=>calculateInvoice({...baseInvoice,...bad}));
+console.log('Invoice calculation: 13 assertions passed');
