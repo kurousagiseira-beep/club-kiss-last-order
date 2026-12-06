@@ -41,4 +41,28 @@ match /club_kiss_billing/{recordId} {
 // Before deployment: validate per-product price values with a bounded schema or trusted backend.
 // Existing collection rules are unchanged; cross-collection move/close invariants require additional rules and tests.
 
+// Staging only. Insert inside documents match after emulator validation.
+match /club_kiss_billing_archive/{archiveId} {
+  function admin() {
+    return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";
+  }
+  function validArchive() {
+    let d = request.resource.data;
+    let p = /databases/$(database)/documents/club_kiss_billing/$(d.day + "_" + d.table);
+    let x = /databases/$(database)/documents/club_kiss_existing/$(d.day + "_" + d.table);
+    return archiveId == d.day + "_" + d.visitId
+      && d.closedAt == request.time
+      && d.diff(get(p).data).affectedKeys().hasOnly(["items","closedAt"])
+      && d.state == "open"
+      && d.items == (exists(x) ? get(x).data.items : {})
+      && getAfter(p).data.state == "closed"
+      && getAfter(p).data.visitId == d.visitId
+      && getAfter(x).data.items.size() == 0;
+  }
+  allow read: if admin();
+  allow create: if admin() && validArchive();
+  allow update, delete: if false;
+}
+// Requires reciprocal archive requirement on billing close and emulator tests.
+
 }}
