@@ -85,7 +85,12 @@ export function createBillingSync({db,auth,doc,onSnapshot,runTransaction,serverT
  const uid=auth.currentUser.uid,d=context.day,t=String(order.table),target=ref(d,t),orderRef=doc(db,'club_kiss_orders',id);
  return runTransaction(db,async tx=>{
  const [snap,prior]=await Promise.all([tx.get(target),tx.get(orderRef)]),old=snap.data();
- if(prior.exists())throw Error('この注文IDは登録済みです。管理者に確認してください');
+ if(prior.exists()){
+ const saved=prior.data();
+ const samePrices=JSON.stringify(Object.entries(saved.unitPrices||{}).sort())===JSON.stringify(Object.entries(order.unitPrices||{}).sort());
+ if(auth.currentUser?.uid===uid&&saved.creatorUid===uid&&saved.visitId===order.visitId&&saved.businessDay===order.businessDay&&saved.table===order.table&&saved.staff===order.staff&&JSON.stringify(saved.items)===JSON.stringify(order.items)&&saved.subtotal===order.subtotal&&samePrices&&!saved.deleted)return {alreadyRegistered:true};
+ throw Error('この注文IDは登録済みです。管理者に確認してください');
+ }
  // Production rules must also enforce staff create only and scoped get.
  if(role()!=='staff'||auth.currentUser?.uid!==uid||day()!==d||old?.state!=='open'||old.visitId!==order.visitId||old.revision!==context.record.revision)throw Error('会計が更新されています。再確認してください');
  tx.set(orderRef,{...order,creatorUid:uid,createdAt:serverTimestamp(),checked:false});
