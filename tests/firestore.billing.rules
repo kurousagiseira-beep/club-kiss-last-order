@@ -29,7 +29,11 @@ match /club_kiss_billing/{recordId} {
   allow read: if admin() || staff();
   allow create: if (admin() || staff()) && validBilling()
     && request.resource.data.revision == 1 && request.resource.data.state == "open";
-  allow update: if validBilling()
+  function archiveOnClose() {
+    let p = /databases/$(database)/documents/club_kiss_billing_archive/$(resource.data.day + '_' + resource.data.visitId);
+    return request.resource.data.state != 'closed' || resource.data.state == 'closed' || (!exists(p) && getAfter(p).data.closedAt == request.time && getAfter(p).data.visitId == resource.data.visitId);
+  }
+  allow update: if validBilling() && archiveOnClose()
     && request.resource.data.revision == resource.data.revision + 1
     && request.resource.data.day == resource.data.day
     && request.resource.data.table == resource.data.table
@@ -65,4 +69,7 @@ match /club_kiss_billing_archive/{archiveId} {
 }
 // Requires reciprocal archive requirement on billing close and emulator tests.
 
+match /club_kiss_existing/{id} {
+ allow read, write: if request.auth != null && request.auth.token.email == 'kurousagiseira@gmail.com';
+}
 }}
