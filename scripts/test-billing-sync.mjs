@@ -6,7 +6,7 @@ Object.defineProperty(globalThis,'navigator',{value:{onLine:true},configurable:t
 const source=await readFile(new URL('../billing-sync.js',import.meta.url),'utf8');
 const {createBillingSync}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const records=new Map(),auth={currentUser:{uid:'staff',email:'kurousagiseira+staff@gmail.com'}};
-const sync=createBillingSync({db:{},auth,doc:(_,c,k)=>c+'/'+k,serverTimestamp:()=>0,onSnapshot:()=>()=>{},runTransaction:async(_,fn)=>{const writes=[];const result=await fn({get:async k=>({exists:()=>records.has(k),data:()=>records.get(k)}),set:(k,v)=>writes.push(()=>records.set(k,v)),update:(k,v)=>writes.push(()=>records.set(k,{...records.get(k),...v}))});writes.forEach(f=>f());return result}});
+const sync=createBillingSync({db:{},auth,doc:(_,c,k)=>c+'/'+k,serverTimestamp:()=>0,onSnapshot:()=>()=>{},runTransaction:async(_,fn)=>{const writes=[];const result=await fn({get:async k=>({exists:()=>records.has(k),data:()=>records.get(k)}),set:(k,v)=>{if(k.startsWith('club_kiss_orders/')&&auth.currentUser.email==='kurousagiseira+staff@gmail.com'&&records.has(k))throw Error('permission-denied');writes.push(()=>records.set(k,v))},update:(k,v)=>writes.push(()=>records.set(k,{...records.get(k),...v}))});writes.forEach(f=>f());return result}});
 const d=sync.day(),key=t=>'club_kiss_billing/'+d+'_'+t;
 const fields={plan:'normal',guests:1,nominations:1,unitPrices:{},staff:'test'};
 await sync.save('2',d,0,fields);
@@ -97,6 +97,6 @@ assert.equal(records.has('club_kiss_orders/stale-order'),false);
 console.log('Atomic order and stale revision tests passed');
 
 const refreshed={ready:true,day:d,record:records.get(key('3'))};
-await assert.rejects(sync.submitVisitOrder('atomic-test',atomicOrder,refreshed),/登録済み/);
+await assert.rejects(sync.submitVisitOrder('atomic-test',atomicOrder,refreshed),/permission-denied/);
 assert.equal(records.get(key('3')).revision,refreshed.record.revision);
 assert.equal(records.get('club_kiss_orders/atomic-test').subtotal,1000);
