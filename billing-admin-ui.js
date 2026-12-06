@@ -13,9 +13,11 @@ export function mountBillingAdmin({root,sync,auth,getContext,onComplete,onError}
  try{
  if(auth.currentUser?.email!=='kurousagiseira@gmail.com')throw Error('管理者認証が必要です');
  const to=moving?select.value:null;if(moving&&!to)throw Error('移動先を選択してください');
- const c=getContext(to);if(!c?.ready||!c.revision||!c.expectedItems|| (moving&&!c.targetReady))throw Error('最新の共有データを取得してください');
+ busy=true;move.disabled=close.disabled=select.disabled=true;
+ const c=await getContext(to);if(!c?.ready||!c.revision||!c.expectedItems|| (moving&&!c.targetReady))throw Error('最新の共有データを取得してください');
+ if(!moving&&!c.invoice)throw Error('確定請求額の照合が必要です');
  if(to===c.from)throw Error('同じ卓には移動できません');
- if(!confirm(c.from+'卓：'+(moving?to+'卓へ共有会計を移動':'共有会計を終了')+'しますか？送信済み注文・写真指名・端末内の未送信入力は変更されません。'))return;
+ if(!confirm(c.from+'卓：'+(moving?to+'卓へ共有会計を移動':'共有会計を終了')+'しますか？'+(moving?'写真指名・端末内の未送信入力は変更されません。':'確定請求額：'+c.invoice.total.toLocaleString('ja-JP')+'円')))return;
  busy=true;move.disabled=close.disabled=select.disabled=true;status.textContent='処理中';
  await sync.manage({...c,to});status.textContent='共有データの更新完了';onComplete?.();
  }catch(e){status.textContent=e.message;onError?.(e)}finally{busy=false;move.disabled=close.disabled=select.disabled=false}
