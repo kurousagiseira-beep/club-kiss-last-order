@@ -1,0 +1,33 @@
+name: Billing integration syntax
+on:
+  push:
+    paths:
+      - 'docs/billing-integration-preview.html.txt'
+      - billing-preview.html
+      - billing-admin-ui.js
+      - billing-sync.js
+      - .github/workflows/integration-syntax.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          python3 - <<'PY'
+          import pathlib,re,subprocess,tempfile
+          for p in map(pathlib.Path,['docs/billing-integration-preview.html.txt','billing-preview.html','billing-admin-ui.js','billing-sync.js']):
+              src=p.read_text()
+              scripts=[('module',src)] if p.suffix=='.js' else [(m[1],m[2]) for m in re.finditer(r'<script\b([^>]*)>(.*?)</script\s*>',src,re.S|re.I) if 'src=' not in m[1]]
+              for i,(attrs,code) in enumerate(scripts):
+                  with tempfile.NamedTemporaryFile(suffix='.mjs' if 'module' in attrs else '.js',mode='w') as f:
+                      f.write(code);f.flush()
+                      subprocess.run(['node','--check',f.name],check=True)
+                  print(p,i,'OK')
+          PY
+      - run: node scripts/test-billing-sync.mjs
