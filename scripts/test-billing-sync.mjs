@@ -49,7 +49,7 @@ assert.deepEqual(sync.ordersForVisit([order,fresh,{...fresh,deleted:true},{...fr
 console.log('Visit isolation and stale draft tests passed');
 
 const invoiceSource=await readFile(new URL('../billing-total.js',import.meta.url),'utf8');
-const {calculateInvoice,buildInvoiceSnapshot}=await import('data:text/javascript;base64,'+Buffer.from(invoiceSource).toString('base64'));
+const {calculateInvoice,buildInvoiceSnapshot,reviewedOrderRows}=await import('data:text/javascript;base64,'+Buffer.from(invoiceSource).toString('base64'));
 const baseInvoice={table:'2',plan:'normal',guests:1,nominations:1,existing:[],extra:[]};
 assert.equal(calculateInvoice(baseInvoice).total,7000);
 assert.equal(calculateInvoice({...baseInvoice,table:'VIP1'}).total,33000);
@@ -77,3 +77,10 @@ assert.equal(frozenInvoice.companionFee,5000);
 assert.throws(()=>buildInvoiceSnapshot({...invoiceRecord,state:'closed'},[],[]));
 assert.throws(()=>buildInvoiceSnapshot(invoiceRecord,[{p:'',n:1,price:100}],[]));
 console.log('Invoice snapshot tests passed');
+
+const visitOrder={id:'order1',visitId:invoiceRecord.visitId,businessDay:d,items:['緑茶 × 2'],unitPrices:{'緑茶':500},subtotal:1000};
+assert.deepEqual(reviewedOrderRows(invoiceRecord,[visitOrder]),[{p:'緑茶',n:2,price:500}]);
+for(const bad of [{subtotal:999},{visitId:'other'},{unitPrices:{}},{items:['invalid']},{businessDay:'2000-01-01'}])assert.throws(()=>reviewedOrderRows(invoiceRecord,[{...visitOrder,...bad}]));
+assert.throws(()=>reviewedOrderRows(invoiceRecord,[visitOrder,visitOrder]));
+assert.deepEqual(reviewedOrderRows(invoiceRecord,[{...visitOrder,deleted:true},{...visitOrder,requestKind:'help'}]),[]);
+console.log('Visit order reconciliation assertions passed');
