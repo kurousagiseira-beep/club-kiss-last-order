@@ -12,6 +12,8 @@ try {
  await assertFails(setDoc(other,data));
  await assertSucceeds(setDoc(staff,data));
  await assertSucceeds(getDoc(admin));
+ await assertFails(updateDoc(admin,{visitId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',revision:2,updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(doc(staff.firestore,'club_kiss_billing','2026-12-06_9'),{...data,table:'9',movedFrom:'2'}));
  await assertSucceeds(getDoc(staff));
  await assertFails(getDoc(other));
  await assertFails(getDoc(guest));
