@@ -44,12 +44,20 @@ match /club_kiss_billing/{recordId} {
     let p=/databases/$(database)/documents/club_kiss_orders/$(id);
     return before==after || (after.size()==before.size()+1 && after.hasAll(before) && added.hasAll([id]) && id!="" && !exists(p) && getAfter(p).data.creatorUid==request.auth.uid && getAfter(p).data.visitId==resource.data.visitId && getAfter(p).data.businessDay==resource.data.day && getAfter(p).data.table==resource.data.table);
   }
+  function removedOrder(id,b){
+    let p=/databases/$(database)/documents/club_kiss_orders/$(id);
+    return exists(p) && get(p).data.visitId==b.visitId && get(p).data.businessDay==b.day && !get(p).data.get("deleted",false) && getAfter(p).data.deleted==true;
+  }
+  function linkedOrder(id,b){
+    let p=/databases/$(database)/documents/club_kiss_orders/$(id);
+    return exists(p) && !get(p).data.get("visitId",false) && getAfter(p).data.visitId==b.visitId && getAfter(p).data.businessDay==b.day;
+  }
   function adminManifest(){
     let b=resource.data;
     let d=request.resource.data;
     let removed=b.orderIds.toSet().difference(d.orderIds.toSet());
     let added=d.orderIds.toSet().difference(b.orderIds.toSet());
-    return b.orderIds==d.orderIds || (b.state=="open" && d.state=="open" && b.visitId==d.visitId && ((removed.size()==1 && added.size()==0) || (added.size()==1 && removed.size()==0))) || (b.state in ["closed","moved"] && d.state=="open" && b.visitId!=d.visitId && d.orderIds.size()==0);
+    return b.orderIds==d.orderIds || (b.state=="open" && d.state=="open" && b.visitId==d.visitId && ((removed.size()==1 && added.size()==0 && removedOrder(b.orderIds.removeAll(d.orderIds)[0],b)) || (added.size()==1 && removed.size()==0 && linkedOrder(d.orderIds.removeAll(b.orderIds)[0],b)))) || (b.state in ["closed","moved"] && d.state=="open" && b.visitId!=d.visitId && d.orderIds.size()==0);
   }
   allow update: if validBilling() && archiveOnClose()
     && request.resource.data.revision == resource.data.revision + 1
