@@ -96,6 +96,17 @@ match /club_kiss_billing_archive/{archiveId} {
   function admin() {
     return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";
   }
+  function validInvoiceMath(i) {
+    let base = i.plan == "quick" ? i.guests * 10000 : i.guests * 3000 + i.nominations * 2000;
+    let vip = i.table in ["VIP1","VIP2","VIP3"] ? 20000 : 0;
+    let taxable = (i.plan == "quick" ? 0 : base) + vip + i.companionFee + i.existingSubtotal + i.extraSubtotal;
+    let rounded = i.total - (i.plan == "quick" ? base : 0);
+    return i.base == base && i.vip == vip && i.taxPercent == 32 && i.roundingUnit == 1000
+      && i.existingSubtotal is int && i.existingSubtotal >= 0 && i.existingSubtotal <= 1000000000
+      && i.extraSubtotal is int && i.extraSubtotal >= 0 && i.extraSubtotal <= 1000000000
+      && rounded >= 0 && rounded % 1000 == 0
+      && rounded * 100 >= taxable * 132 && (rounded == 0 || (rounded - 1000) * 100 < taxable * 132);
+  }
   function validArchive() {
     let d = request.resource.data;
     let p = /databases/$(database)/documents/club_kiss_billing/$(d.day + "_" + d.table);
@@ -105,7 +116,7 @@ match /club_kiss_billing_archive/{archiveId} {
       && d.diff(get(p).data).affectedKeys().hasOnly(["items","closedAt","invoice"])
       && d.state == "open"
       && (d.orderIds.size() == 0 || "invoice" in d)
-      && (!("invoice" in d) || (d.invoice is map && d.invoice.version == 1 && d.invoice.visitId == d.visitId && d.invoice.businessDay == d.day && d.invoice.revision == d.revision && d.invoice.table == d.table && d.invoice.plan == d.plan && d.invoice.guests == d.guests && d.invoice.nominations == d.nominations && d.invoice.companions == d.companions && d.invoice.total is int && d.invoice.total >= 0 && d.invoice.companionFee == d.companions * 5000 && d.invoice.existing is list && d.invoice.extra is list))
+      && (!("invoice" in d) || (d.invoice is map && d.invoice.version == 1 && d.invoice.visitId == d.visitId && d.invoice.businessDay == d.day && d.invoice.revision == d.revision && d.invoice.table == d.table && d.invoice.plan == d.plan && d.invoice.guests == d.guests && d.invoice.nominations == d.nominations && d.invoice.companions == d.companions && d.invoice.total is int && d.invoice.total >= 0 && d.invoice.companionFee == d.companions * 5000 && d.invoice.existing is list && d.invoice.extra is list && validInvoiceMath(d.invoice)))
       && d.items == (exists(x) ? get(x).data.items : {})
       && getAfter(p).data.state == "closed"
       && getAfter(p).data.visitId == d.visitId
