@@ -8,7 +8,7 @@ try {
  const admin=ref(env.authenticatedContext('admin',{email:'kurousagiseira@gmail.com'}));
  const other=ref(env.authenticatedContext('other',{email:'other@example.com'}));
  const guest=ref(env.unauthenticatedContext());
- const data={day:'2026-12-06',table:'2',staff:'test',plan:'normal',guests:1,nominations:0,companions:0,unitPrices:{},revision:1,visitId:'12345678-1234-1234-1234-123456789abc',state:'open',updatedAt:serverTimestamp()};
+ const data={day:'2026-12-06',table:'2',staff:'test',plan:'normal',guests:1,nominations:0,companions:0,unitPrices:{},revision:1,visitId:'12345678-1234-1234-1234-123456789abc',state:'open',orderIds:[],updatedAt:serverTimestamp()};
  await assertFails(setDoc(other,data));
  await assertSucceeds(setDoc(staff,data));
  await assertSucceeds(getDoc(admin));
@@ -42,10 +42,12 @@ try {
  const payload={creatorUid:'staff',table:'3',businessDay:data.day,visitId:data.visitId,checked:false,createdAt:serverTimestamp()};
  await assertSucceeds(getDoc(order));
  await assertFails(setDoc(order,payload));
- const send=(id,rev,fields={})=>{const b=writeBatch(staff.firestore);b.set(doc(staff.firestore,'club_kiss_orders',id),{...payload,...fields});b.update(active,{revision:rev,updatedAt:serverTimestamp()});return b.commit()};
+ const send=(id,rev,fields={})=>{const b=writeBatch(staff.firestore);b.set(doc(staff.firestore,'club_kiss_orders',id),{...payload,...fields});b.update(active,{orderIds:[id],revision:rev,updatedAt:serverTimestamp()});return b.commit()};
  await assertFails(send('forged',2,{creatorUid:'other'}));
  await assertSucceeds(send('test-order',2));
  await assertSucceeds(getDoc(order));
+ await assertFails(updateDoc(active,{orderIds:[],revision:3,updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(admin.firestore,'club_kiss_billing','2026-12-06_3'),{orderIds:[],revision:3,updatedAt:serverTimestamp()}));
  await assertFails(send('test-order',3));
  await assertFails(getDoc(doc(env.authenticatedContext('second',{email:'kurousagiseira+staff@gmail.com'}).firestore(),'club_kiss_orders','test-order')));
  await assertFails(getDocs(collection(staff.firestore,'club_kiss_orders')));
@@ -53,7 +55,7 @@ try {
  const adminOrder=doc(admin.firestore,'club_kiss_orders','test-order');
  const adminActive=doc(admin.firestore,'club_kiss_billing','2026-12-06_3');
  await assertFails(updateDoc(adminOrder,{items:['tea × 2'],subtotal:1000,billingTable:'3'}));
- const edit=(fields,rev)=>{const b=writeBatch(admin.firestore);b.update(adminOrder,{billingTable:'3',...fields});b.update(adminActive,{revision:rev,updatedAt:serverTimestamp()});return b.commit()};
+ const edit=(fields,rev)=>{const b=writeBatch(admin.firestore);b.update(adminOrder,{billingTable:'3',...fields});b.update(adminActive,{...(fields.deleted?{orderIds:[]}:{}),revision:rev,updatedAt:serverTimestamp()});return b.commit()};
  await assertFails(edit({creatorUid:'admin'},3));
  await assertSucceeds(edit({items:['tea × 2'],subtotal:1000},3));
  await assertFails(updateDoc(order,{deleted:true,billingTable:'3'}));
@@ -69,6 +71,10 @@ try {
  await assertSucceeds(saveExisting(5));
  await assertFails(setDoc(doc(staff.firestore,'club_kiss_existing','2026-12-06_2'),{...existingPayload,table:'2'}));
  await assertFails(deleteDoc(staffExisting));
+ const dest=doc(admin.firestore,'club_kiss_billing','2026-12-06_4');
+ const current=(await getDoc(adminActive)).data();
+ await assertFails(updateDoc(adminActive,{state:'moved',movedTo:'4',revision:6,updatedAt:serverTimestamp()}));
+ const move=writeBatch(admin.firestore);move.set(dest,{...current,table:'4',movedFrom:'3',revision:1,updatedAt:serverTimestamp()});move.update(adminActive,{state:'moved',movedTo:'4',revision:6,updatedAt:serverTimestamp()});await assertSucceeds(move.commit());
  for(const ctx of [staff,admin]){
  const inv=doc(ctx.firestore,'inventory','test-item');
  await assertSucceeds(setDoc(inv,{quantity:5}));
