@@ -13,7 +13,7 @@ match /club_kiss_billing/{recordId} {
   function validBilling() {
     let d = request.resource.data;
     return d.keys().hasAll(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","orderIds","state","updatedAt"])
-      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","orderIds","state","updatedAt","movedFrom"])
+      && d.keys().hasOnly(["day","table","staff","plan","guests","nominations","companions","unitPrices","revision","visitId","orderIds","state","updatedAt","movedFrom","movedTo"])
       && d.day is string && d.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
       && d.table in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"]
       && recordId == d.day + "_" + d.table
@@ -61,6 +61,13 @@ match /club_kiss_billing/{recordId} {
       && get(p).data.orderIds==d.orderIds && getAfter(p).data.state=="moved"
       && getAfter(p).data.visitId==d.visitId && getAfter(p).data.orderIds==d.orderIds;
   }
+  function outgoingMove(){
+    let b=resource.data;
+    let d=request.resource.data;
+    let to=d.get("movedTo","");
+    let p=/databases/$(database)/documents/club_kiss_billing/$(b.day+"_"+to);
+    return d.state!="moved" || (b.state=="open" && to!=b.table && to in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"] && (!exists(p) || get(p).data.state!="open") && getAfter(p).data.state=="open" && getAfter(p).data.movedFrom==b.table && getAfter(p).data.visitId==b.visitId && getAfter(p).data.orderIds==b.orderIds && d.orderIds==b.orderIds && d.visitId==b.visitId);
+  }
   function adminManifest(){
     let b=resource.data;
     let d=request.resource.data;
@@ -72,7 +79,7 @@ match /club_kiss_billing/{recordId} {
     && request.resource.data.revision == resource.data.revision + 1
     && request.resource.data.day == resource.data.day
     && request.resource.data.table == resource.data.table
-    && ((admin() && adminManifest()) || (staff() && resource.data.state == "open" && staffManifest()
+    && ((admin() && adminManifest() && outgoingMove()) || (staff() && resource.data.state == "open" && staffManifest()
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
         ["plan","guests","nominations","companions","unitPrices","orderIds","revision","updatedAt"])));
   allow delete: if false;
