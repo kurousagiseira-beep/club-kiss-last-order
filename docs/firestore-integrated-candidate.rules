@@ -141,7 +141,11 @@ match /club_kiss_orders/{orderId} {
  && d.diff(resource.data).affectedKeys().hasOnly(["items","subtotal","deleted","billingTable","served","editedAt"])
  && exists(p) && get(p).data.state == "open" && get(p).data.visitId == resource.data.visitId
  && getAfter(p).data.state == "open" && getAfter(p).data.visitId == resource.data.visitId
- && getAfter(p).data.revision == get(p).data.revision + 1;
+ && getAfter(p).data.revision == get(p).data.revision + 1
+ && get(p).data.orderIds.hasAll([orderId])
+ && (d.get("deleted",false) == true
+ ? getAfter(p).data.orderIds.toSet() == get(p).data.orderIds.toSet().difference([orderId].toSet())
+ : getAfter(p).data.orderIds == get(p).data.orderIds);
  }
  function operationalUpdate(){
  let d=request.resource.data;
@@ -162,7 +166,9 @@ match /club_kiss_orders/{orderId} {
  && exists(p)
  && get(p).data.state == "open" && get(p).data.visitId == d.visitId
  && getAfter(p).data.state == "open" && getAfter(p).data.visitId == d.visitId
- && getAfter(p).data.revision == get(p).data.revision + 1;
+ && getAfter(p).data.revision == get(p).data.revision + 1
+ && !get(p).data.orderIds.hasAny([orderId])
+ && getAfter(p).data.orderIds.toSet() == get(p).data.orderIds.toSet().union([orderId].toSet());
  }
  allow update: if admin() && (activeEdit() || operationalUpdate() || legacyLink());
  allow delete: if false;
