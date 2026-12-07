@@ -28,11 +28,15 @@ try {
  const archive=doc(admin.firestore,'club_kiss_billing_archive',day+'_'+data.visitId);
  const existing=doc(admin.firestore,'club_kiss_existing',day+'_2');
  const old=(await getDoc(admin)).data();
- const invoice={version:1,visitId:old.visitId,businessDay:old.day,revision:old.revision,table:old.table,plan:old.plan,guests:old.guests,nominations:old.nominations,companions:old.companions,companionFee:5000,existing:[],extra:[],total:15000};
+ const invoice={version:1,visitId:old.visitId,businessDay:old.day,revision:old.revision,table:old.table,plan:old.plan,guests:old.guests,nominations:old.nominations,companions:old.companions,companionFee:5000,base:6000,vip:0,existingSubtotal:0,extraSubtotal:0,taxPercent:32,roundingUnit:1000,existing:[],extra:[],total:15000};
  const close=(inv)=>{const batch=writeBatch(admin.firestore);batch.set(archive,{...old,items:{},invoice:inv,closedAt:serverTimestamp()});batch.update(admin,{state:'closed',revision:3,updatedAt:serverTimestamp()});batch.set(existing,{table:'2',day:data.day,staff:'test',items:{},updatedAt:serverTimestamp()});return batch.commit()};
  await assertFails(close({...invoice,companionFee:0}));
  await assertFails(close({...invoice,visitId:'wrong'}));
  await assertFails(close({...invoice,total:-1}));
+ await assertFails(close({...invoice,total:14000}));
+ await assertFails(close({...invoice,total:16000}));
+ await assertFails(close({...invoice,taxPercent:30}));
+ await assertFails(close({...invoice,base:3000}));
  await assertFails(close({...invoice,revision:1}));
  await assertSucceeds(close(invoice));
  if((await getDoc(archive)).data().invoice.total!==15000)throw Error('Invoice not preserved');
