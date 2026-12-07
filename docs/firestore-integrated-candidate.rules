@@ -31,7 +31,7 @@ match /club_kiss_billing/{recordId} {
   }
   allow read: if admin() || staff();
   allow create: if (admin() || staff()) && validBilling()
-    && request.resource.data.revision == 1 && request.resource.data.state == "open" && (request.resource.data.orderIds.size() == 0 || incomingMove());
+    && request.resource.data.revision == 1 && request.resource.data.state == "open" && ((request.resource.data.orderIds.size() == 0 && !("movedFrom" in request.resource.data)) || incomingMove());
   function archiveOnClose() {
     let p = /databases/$(database)/documents/club_kiss_billing_archive/$(resource.data.day + '_' + resource.data.visitId);
     return request.resource.data.state != 'closed' || resource.data.state == 'closed' || (!exists(p) && getAfter(p).data.closedAt == request.time && getAfter(p).data.visitId == resource.data.visitId);
@@ -56,7 +56,7 @@ match /club_kiss_billing/{recordId} {
     let d=request.resource.data;
     let from=d.get("movedFrom","");
     let p=/databases/$(database)/documents/club_kiss_billing/$(d.day+"_"+from);
-    return admin() && from!=d.table && from in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"] && exists(p)
+    return admin() && d.state=="open" && from!=d.table && from in ["2","3","4","5","6","7","8","9","VIP1","VIP2","VIP3"] && exists(p)
       && get(p).data.state=="open" && get(p).data.visitId==d.visitId
       && get(p).data.orderIds==d.orderIds && getAfter(p).data.state=="moved"
       && getAfter(p).data.visitId==d.visitId && getAfter(p).data.orderIds==d.orderIds;
@@ -73,7 +73,7 @@ match /club_kiss_billing/{recordId} {
     let d=request.resource.data;
     let removed=b.orderIds.toSet().difference(d.orderIds.toSet());
     let added=d.orderIds.toSet().difference(b.orderIds.toSet());
-    return incomingMove() || b.orderIds==d.orderIds || (b.state=="open" && d.state=="open" && b.visitId==d.visitId && ((removed.size()==1 && added.size()==0 && removedOrder(b.orderIds.removeAll(d.orderIds)[0],b)) || (added.size()==1 && removed.size()==0 && linkedOrder(d.orderIds.removeAll(b.orderIds)[0],b)))) || (b.state in ["closed","moved"] && d.state=="open" && b.visitId!=d.visitId && d.orderIds.size()==0);
+    return (b.state in ["closed","moved"] && incomingMove()) || (b.visitId==d.visitId && b.orderIds==d.orderIds && (b.state==d.state || (b.state=="open" && d.state in ["closed","moved"]))) || (b.state=="open" && d.state=="open" && b.visitId==d.visitId && ((removed.size()==1 && added.size()==0 && removedOrder(b.orderIds.removeAll(d.orderIds)[0],b)) || (added.size()==1 && removed.size()==0 && linkedOrder(d.orderIds.removeAll(b.orderIds)[0],b)))) || (b.state in ["closed","moved"] && d.state=="open" && b.visitId!=d.visitId && d.orderIds.size()==0);
   }
   allow update: if validBilling() && archiveOnClose()
     && request.resource.data.revision == resource.data.revision + 1
