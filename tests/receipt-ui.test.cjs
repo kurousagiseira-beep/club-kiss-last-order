@@ -40,6 +40,19 @@ src+=`
  receiptRows={[rid]:{receiptId:rid,table:'2',day:d,owner:'白',state:'open',revision:1,guestCount:2,visitTypes:['本指名','同伴'],visitAt:Timestamp.fromMillis(now),budget:5000,productSubtotal:2000,specialPrices:{},orderIds:['x']}};
  staffLiveOrders=[{id:'x',table:'2',receiptId:rid,receiptVersion:2,revision:1,staff:'輝',items:['緑茶 × 2'],unitPrices:{'緑茶':1000},subtotal:2000,served:{'緑茶':1},checked:false,createdAt:Timestamp.fromMillis(now),date:'test'},{id:'y',table:'2',staff:'京磨',items:['緑茶 × 9'],unitPrices:{'緑茶':1000},subtotal:9000,createdAt:Timestamp.fromMillis(now)}];
  refreshSharedViews();assert.ok($('activeTable').textContent.includes('担当：白'));assert.ok(!$('activeTable').textContent.includes('小計'));assert.ok(!$('activeTable').textContent.includes('円'));assert.ok($('sharedReceiptBody').textContent.includes('2,000円'));assert.ok(!$('sharedReceiptBody').textContent.includes('提供'));assert.ok($('sharedReceiptBody').textContent.includes('2名'));assert.ok($('sharedReceiptBody').textContent.includes('本指名'));assert.ok($('sharedReceiptBody').textContent.includes('商品予算'));assert.equal(receiptOrdersFor('2',staffLiveOrders).length,1);
+ // Reference totals: exact integer rounding; verify scope and do not double-charge a recorded VIP.
+ estimateReady=true;const estReceipt=receiptRows[rid];const originalTypes=estReceipt.visitTypes;
+ estReceipt.visitTypes=['本指名'];const standard=calculateReceiptEstimate(estReceipt,receiptStats(receiptOrdersFor('2',staffLiveOrders)));assert.ok(standard.ok);assert.equal(standard.total,16000); // 2 people x 5000 + 2000 -> 15840 -> 16000
+ refreshSharedViews();assert.ok($('sharedReceiptBody').textContent.includes('現在の税込概算合計'));assert.ok($('sharedReceiptBody').textContent.includes('16,000円'));assert.ok(!$('activeTable').textContent.includes('16,000円'));
+ estReceipt.guestCount=1;const stats=receiptStats(receiptOrdersFor('2',staffLiveOrders));assert.equal(calculateReceiptEstimate(estReceipt,stats).total,10000);
+ assert.equal(calculateReceiptEstimate(estReceipt,stats,[{name:'緑茶',qty:1,price:1000}]).total,11000);
+ assert.equal(calculateReceiptEstimate({...estReceipt,table:'VIP1'},stats).total,36000);
+ const vipStats={...stats,subtotal:22000,rows:[...stats.rows,{name:'VIPチャージ',qty:1,price:20000}]};assert.equal(calculateReceiptEstimate({...estReceipt,table:'VIP1',productSubtotal:22000},vipStats).total,36000);
+ assert.ok(!calculateReceiptEstimate({...estReceipt,productSubtotal:3000},stats).ok);estimateReady=false;assert.ok(!calculateReceiptEstimate(estReceipt,stats).ok);estimateReady=true;
+ estReceipt.visitTypes=['新規'];assert.ok(!calculateReceiptEstimate(estReceipt,stats).ok);estimateEntries={[rid]:{mode:'manual',amount:1000,taxIncluded:true,basis:estimateBasis(estReceipt),revision:1}};assert.equal(calculateReceiptEstimate(estReceipt,stats).total,4000);assert.ok(!calculateReceiptEstimate({...estReceipt,guestCount:2},stats).ok);
+ estimateEntries={};estReceipt.guestCount=2;estReceipt.visitTypes=originalTypes;refreshSharedViews();
+ console.log('PASS: current tax-inclusive estimate, draft, VIP, special fees, stale prices and no estimate when unsynced');
+
  // Same item, separate senders (one is not the table owner); never merge the order history.
  const originalOrders=staffLiveOrders;
  const second={...originalOrders[0],id:'second-order',staff:'ルパン',items:['緑茶 × 1'],subtotal:1000,served:{},orderKind:'normal',date:'second'};
