@@ -1,0 +1,47 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+class Element {
+ constructor(tag='div'){this.tagName=tag.toUpperCase();this.value='';this.style={};this.dataset={};this.children=[];this.listeners={};this.attrs={};this.hidden=false;this.disabled=false;this.open=false;this.classList={toggle(){},add(){},remove(){},contains(){return false}}}
+ set textContent(val){this.txt=String(val??'');this.children=[]}
+ get textContent(){return (this.txt||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('')}
+ get lastChild(){return this.children.at(-1)}
+ append(...els){this.children.push(...els)}
+ replaceChildren(...els){this.txt='';this.children=els}
+ addEventListener(t,fn){this.listeners[t]=fn}
+ setAttribute(k,v){this.attrs[k]=v}
+ querySelectorAll(q){if(q==='button')return this.children.filter(x=>x.tagName==='BUTTON');if(q==='input[type=checkbox]')return this.children.flatMap(x=>x.children.filter(y=>y.type==='checkbox'));return []}
+ showModal(){this.open=true}
+ close(){this.open=false}
+ scrollIntoView(){}
+ scrollTo(){}
+ after(){}
+ remove(){}
+ click(){return this.onclick?.()}
+}
+const els={};
+const get=id=>els[id]??=(new Element());
+get('billPlan').value='normal';get('billGuests').value='1';get('billNominations').value='1';get('abPlan').value='normal';get('abGuests').value='1';get('abNoms').value='1';get('abTable').value='2';
+for(const c of ['all','frequent','soft','alcohol','bottle','other']){let b=new Element('button');b.dataset.cat=c;get('productTabs').append(b)}
+let stored=new Map(),writes=[],alerts=[],accept=true;
+const auth={currentUser:{uid:'staff-test',email:'kurousagiseira+staff@gmail.com'},onAuthStateChanged(){}};
+let mockData={};
+const globals={console,assert,Date,crypto:require('crypto').webcrypto,window:{addEventListener(){},scrollBy(){},navigator:{}},navigator:{onLine:true},document:{getElementById:get,createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener(){},body:new Element('body')},localStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},sessionStorage:{removeItem(){}},alert:x=>alerts.push(x),confirm:()=>accept,prompt:()=>null,initializeApp:()=>({}),getAuth:()=>auth,getFirestore:()=>({}),onAuthStateChanged(){},setInterval(){},setTimeout,clearTimeout,MutationObserver:class{observe(){}},serverTimestamp:()=>({mock:true}),doc:(_db,col,id)=>({col,id}),Timestamp:{fromMillis:ms=>({toMillis:()=>ms})},where:(...args)=>args,orderBy:()=>{},query:()=>{},collection:()=>{},onSnapshot:()=>()=>{},runTransaction:async(_db,fn)=>fn({get:async ref=>({data:()=>mockData[ref.id]}),set:(ref,fields)=>{writes.push({id:ref.id,col:ref.col,fields});if(ref.col==='club_kiss_table_assignments')mockData[ref.id]=fields;}}),setDoc:async(ref,fields)=>writes.push({id:ref.id,fields}),updateDoc:async()=>{},addDoc:async()=>({id:'request'}),setPersistence:async()=>{},browserLocalPersistence:{},Option:class extends Element{constructor(label,value){super('option');this.textContent=label;this.value=value}}};
+
+let src=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8').split('<script type="module">')[1].split('</script>')[0].replace(/import .*? from '[^']+';/g,'');
+globals.createReceiptOps=()=>({submit:async(...args)=>writes.push({args})});
+src+=`
+(async()=>{
+ assert.equal(orderKind,'normal');
+ $('normalOrder').click();counts={'緑茶':2};drawCart();$('pickerReview').click();await $('send').click();assert.equal(writes.length,1);assert.equal(writes[0].fields.subtotal,2000);assert.equal('note' in writes[0].fields,false);
+ const d=businessDay(),rid='receipt-test',now=Date.now();
+ const a={table:'2',day:d,owner:'白',receiptId:rid,receiptVersion:2,state:'open',revision:1,openedAt:Timestamp.fromMillis(now)};
+ assignmentRows={'2':a};assignmentsReady=true;sharedDay=d;staffOrdersReady=true;receiptFlagKnown=receiptEnabled=receiptReady=eventReady=saleReady=sharedPricesReady=true;sharedPrices={'緑茶':1000};
+ receiptRows={[rid]:{receiptId:rid,table:'2',day:d,owner:'白',state:'open',revision:1,guestCount:2,visitTypes:['本指名','同伴'],visitAt:Timestamp.fromMillis(now),budget:5000,productSubtotal:2000,specialPrices:{},orderIds:['x']}};
+ staffLiveOrders=[{id:'x',table:'2',receiptId:rid,receiptVersion:2,revision:1,staff:'輝',items:['緑茶 × 2'],unitPrices:{'緑茶':1000},subtotal:2000,served:{'緑茶':1},checked:true,createdAt:Timestamp.fromMillis(now),date:'test'},{id:'y',table:'2',staff:'京磨',items:['緑茶 × 9'],unitPrices:{'緑茶':1000},subtotal:9000,createdAt:Timestamp.fromMillis(now)}];
+ refreshSharedViews();assert.ok($('activeTable').textContent.includes('担当：白'));assert.ok($('activeTable').textContent.includes('2,000円'));assert.ok($('sharedReceiptBody').textContent.includes('提供 1/2'));assert.ok($('sharedReceiptBody').textContent.includes('2名'));assert.ok($('sharedReceiptBody').textContent.includes('本指名'));assert.ok($('sharedReceiptBody').textContent.includes('商品予算'));assert.equal(receiptOrdersFor('2',staffLiveOrders).length,1);
+ assert.ok(pickerProductList().includes('緑茶'));productCat='frequent';assert.equal(pickerProductList()[0],'緑茶');productCat='all';saleConfig={items:{'緑茶':true}};drawProducts();assert.ok($('products').textContent.includes('売り切れ'));saleConfig={};$('normalOrder').click();assert.equal(draftReceiptId,rid);counts={'緑茶':1};$('orderNote').value='氷なし';$('orderNote').oninput();drawCart();$('pickerReview').click();assert.ok($('summary').textContent.includes('単価 1,000円'));await $('send').click();assert.equal(writes.length,2);assert.equal(writes[1].args[1],rid);assert.equal(writes[1].args[3].note,'氷なし');receiptRows[rid].lastOrderAt=Timestamp.fromMillis(now);receiptRows[rid].lastOrderVersion=2;receiptRows[rid].budget=2000;$('normalOrder').click();counts={'緑茶':1};drawCart();$('pickerReview').click();await $('send').click();assert.equal(writes[2].args[3].confirmedLastOrderVersion,2);assert.equal(writes[2].args[3].budgetConfirmation.budget,2000);saleReady=false;refreshSharedViews();assert.ok($('receiptHealth').textContent.includes('販売状況'));saleReady=true;
+ isAdmin=true;adminHistorySynced=true;history=staffLiveOrders;drawHistory();assert.ok($('history').textContent.includes('担当：白'));assert.ok($('history').textContent.includes('提供済 1/2'));assert.ok($('history').textContent.includes('注文・未提供あり'));
+ showAdminPage('receipts');assert.ok($('history').textContent.includes('伝票ID：receipt-test'));
+ assert.ok(csvCell('=1+1').includes(String.fromCharCode(39)+'=1+1')); assert.ok(endOfDayIssues().some(x=>x.includes('未終了'))); console.log('PASS: UI startup, legacy mode, scoped shared receipt, owner, price, served, v2 send routing, admin detail, archive');
+})()
+`;
+globals.writes=writes;vm.runInNewContext(src,globals).catch(e=>{console.error(e);process.exitCode=1});
