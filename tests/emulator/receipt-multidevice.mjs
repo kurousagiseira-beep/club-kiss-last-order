@@ -35,7 +35,7 @@ try{
  await A.change({id:o2,...await get(admin,O,o2)},'cancel',{index:0,reason:'テスト取消'});
  assert.equal((await get(admin,R,rid)).productSubtotal,1000);
  await Promise.all([staff1,staff2].map(db=>waitFor(oq(db),s=>s.docs.some(x=>x.id===o2&&x.data().deleted===true)&&s.docs.some(x=>x.id===o1&&x.data().subtotal===1000),'shared corrections')));
- const l=await get(admin,R,rid);await H.markLO('2',rid,l.revision,'ヘルプB');
+ const l=await get(admin,R,rid);await assert.rejects(H.markLO('2',rid,l.revision,'ヘルプB'),/担当者・内勤/);await S.markLO('2',rid,l.revision,'担当A');
  await assert.rejects(S.submit('2',rid,crypto.randomUUID(),order('担当A','緑茶',1000),'lo-after'),/LO受付済/);
  console.log('PASS corrections and cancellation synchronize; LO warning prevents unconfirmed extra order');
  const rev=(await get(admin,R,rid)).revision;await A.move('2','3',rid,rev,0);
