@@ -40,14 +40,16 @@ src+=`
  assignmentRows={'2':a};assignmentsReady=true;sharedDay=d;staffOrdersReady=true;receiptFlagKnown=receiptEnabled=receiptReady=eventReady=saleReady=sharedPricesReady=true;sharedPrices={'緑茶':1000};
  receiptRows={[rid]:{receiptId:rid,table:'2',day:d,owner:'白',state:'open',revision:1,guestCount:2,visitTypes:['本指名','同伴'],visitAt:Timestamp.fromMillis(now),budget:5000,productSubtotal:2000,specialPrices:{},orderIds:['x']}};
  staffLiveOrders=[{id:'x',table:'2',receiptId:rid,receiptVersion:2,revision:1,staff:'輝',items:['緑茶 × 2'],unitPrices:{'緑茶':1000},subtotal:2000,served:{'緑茶':1},checked:false,createdAt:Timestamp.fromMillis(now),date:'test'},{id:'y',table:'2',staff:'京磨',items:['緑茶 × 9'],unitPrices:{'緑茶':1000},subtotal:9000,createdAt:Timestamp.fromMillis(now)}];
- refreshSharedViews();assert.ok($('activeTable').textContent.includes('担当：白'));assert.ok(!$('activeTable').textContent.includes('小計'));assert.ok(!$('activeTable').textContent.includes('円'));assert.ok($('sharedReceiptBody').textContent.includes('2,000円'));assert.ok(!$('sharedReceiptBody').textContent.includes('提供'));assert.ok($('sharedReceiptBody').textContent.includes('2名'));assert.ok($('sharedReceiptBody').textContent.includes('本指名'));assert.ok($('sharedReceiptBody').textContent.includes('商品予算'));assert.equal(receiptOrdersFor('2',staffLiveOrders).length,1);
- // Staff navigation: floor, full receipt plus fixed order controls, and scoped history are distinct.
+ refreshSharedViews();assert.ok($('activeTable').textContent.includes('担当：白'));assert.ok(!$('activeTable').textContent.includes('小計'));assert.ok(!$('activeTable').textContent.includes('円'));assert.ok($('sharedReceiptBody').textContent.includes('2,000円'));assert.ok(!$('sharedReceiptBody').textContent.includes('提供'));assert.ok($('sharedReceiptOverview').textContent.includes('2名'));assert.ok($('sharedReceiptOverview').textContent.includes('本指名'));assert.ok($('sharedReceiptOverview').textContent.includes('商品予算'));assert.equal(receiptOrdersFor('2',staffLiveOrders).length,1);
+ // Staff navigation: floor, full receipt plus inline order controls, and scoped history are distinct.
  showStaffPage('tables',false);assert.equal($('staffTablePanel').hidden,false);assert.equal($('staffOrderBar').hidden,true);assert.equal($('orderHistorySection').hidden,true);
  $('tables').children[1].click();assert.equal(table,'3');assert.equal(staffPage,'receipt');assert.equal($('staffTablePanel').hidden,true);assert.equal($('sharedReceiptPanel').hidden,false);assert.equal($('staffServicePanel').hidden,false);assert.equal($('staffOrderBar').hidden,false);assert.ok($('staffBarContext').textContent.includes('3卓'));
- assert.equal($('setTableOwner').textContent,'新規伝票を開始');
+ assert.equal($('setTableOwner').textContent,'新規伝票を開始');assert.equal($('staffOrderModes').hidden,true);assert.ok($('sharedReceiptOverview').textContent.includes('空席・伝票未開始'));assert.ok(!$('sharedReceiptOverview').textContent.includes('混ざって'));assert.ok(!$('sharedReceiptOverview').textContent.includes('0円'));
+ counts={'緑茶':1};drawCart();assert.equal($('staffDraftBox').hidden,false);assert.equal($('staffDraftReview').hidden,true);assert.equal($('staffDraftBlocked').hidden,false);assert.ok($('staffDraftHint').textContent.includes('緑茶 × 1'));assert.equal($('cartSection').hidden,true);counts={};drawCart();
  $('staffNav').children[2].click();assert.equal($('orderHistorySection').hidden,false);assert.equal($('staffOrderBar').hidden,true);assert.ok($('historyTitle').textContent.includes('3卓'));
  $('staffNav').children[0].click();$('tables').children[0].click();assert.equal(table,'2');assert.equal($('setTableOwner').textContent,'担当・卓設定');assert.ok($('staffBarContext').textContent.includes('担当：白'));
- sharedPrices={'緑茶':1000,'コーラ':2000,'ビール':2000};counts={'緑茶':1,'コーラ':1};drawProducts();drawCart();assert.ok($('pickerMiniCart').textContent.includes('緑茶 × 1'));assert.ok($('pickerMiniCart').textContent.includes('コーラ × 1'));assert.ok($('pickerQuickTotal').textContent.includes('3,000円'));assert.ok($('staffDraftHint').textContent.includes('未送信'));
+ sharedPrices={'緑茶':1000,'コーラ':2000,'ビール':2000};counts={'緑茶':1,'コーラ':1};drawProducts();drawCart();assert.ok($('pickerMiniCart').textContent.includes('緑茶 × 1'));assert.ok($('pickerMiniCart').textContent.includes('コーラ × 1'));assert.ok($('pickerQuickTotal').textContent.includes('3,000円'));assert.ok($('staffDraftHint').textContent.includes('未送信'));assert.ok($('staffDraftHint').textContent.includes('緑茶 × 1'));assert.equal($('staffDraftReview').hidden,false);assert.equal($('staffOrderModes').hidden,false);assert.equal($('cartSection').hidden,true);
+ assert.ok($('staffDraftHint').textContent.includes('3,000円'));$('staffDraftReview').click();assert.ok($('dialog').open);assert.ok($('summary').textContent.includes('緑茶 × 1'));$('dialog').close();syncModalScrollLock();
  const beer=$('products').children.find(row=>row.children[0].textContent.startsWith('ビール'));assert.equal(beer.children[3].disabled,true);
  counts={};drawCart();drawProducts();sharedPrices={'緑茶':1000};assert.equal($('staffDraftHint').hidden,true);console.log('PASS: staff tab navigation, selected table context, new receipt CTA, persistent cart summary and third-product guard');
  // Staff role boundaries and back-office LO menu.
@@ -60,7 +62,7 @@ src+=`
  // Reference totals: exact integer rounding; verify scope and do not double-charge a recorded VIP.
  estimateReady=true;const estReceipt=receiptRows[rid];const originalTypes=estReceipt.visitTypes;
  estReceipt.visitTypes=['本指名'];const standard=calculateReceiptEstimate(estReceipt,receiptStats(receiptOrdersFor('2',staffLiveOrders)));assert.ok(standard.ok);assert.equal(standard.total,16000); // 2 people x 5000 + 2000 -> 15840 -> 16000
- refreshSharedViews();assert.ok($('sharedReceiptBody').textContent.includes('現在の税込概算合計'));assert.ok($('sharedReceiptBody').textContent.includes('16,000円'));assert.ok(!$('activeTable').textContent.includes('16,000円'));
+ refreshSharedViews();assert.ok($('sharedReceiptOverview').textContent.includes('現在の税込概算合計'));assert.ok($('sharedReceiptOverview').textContent.includes('16,000円'));assert.ok(!$('activeTable').textContent.includes('16,000円'));
  estReceipt.guestCount=1;const stats=receiptStats(receiptOrdersFor('2',staffLiveOrders));assert.equal(calculateReceiptEstimate(estReceipt,stats).total,10000);
  assert.equal(calculateReceiptEstimate(estReceipt,stats,[{name:'緑茶',qty:1,price:1000}]).total,11000);
  assert.equal(calculateReceiptEstimate({...estReceipt,table:'VIP1'},stats).total,36000);
@@ -85,7 +87,7 @@ src+=`
  assert.ok(orderLines.some(n=>n.textContent.includes('緑茶 × 2注文者：輝')));
  assert.ok(orderLines.some(n=>n.textContent.includes('緑茶 × 1注文者：ルパン')));
  assert.ok(!$('sharedReceiptBody').textContent.includes('無関係なキャスト'));
- assert.ok($('sharedReceiptBody').textContent.includes('3,000円'));
+ assert.ok($('sharedReceiptOverview').textContent.includes('3,000円'));
  assert.ok($('pickerLiveTotal').textContent.includes('注文者：ルパン'));
  // With a fresh phone/reload, there are no local session orders. The shared history must still work.
  sessionOrders=[];history=[];drawHistory();assert.ok($('historyTitle').textContent.includes('2卓'));
