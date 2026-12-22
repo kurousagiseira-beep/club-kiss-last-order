@@ -41,7 +41,15 @@ src+=`
  assert.ok(pickerProductList().includes('緑茶'));productCat='frequent';assert.equal(pickerProductList()[0],'緑茶');productCat='all';saleConfig={items:{'緑茶':true}};drawProducts();assert.ok($('products').textContent.includes('売り切れ'));saleConfig={};$('normalOrder').click();assert.equal(draftReceiptId,rid);counts={'緑茶':1};$('orderNote').value='氷なし';$('orderNote').oninput();drawCart();$('pickerReview').click();assert.ok($('summary').textContent.includes('単価 1,000円'));await $('send').click();assert.equal(writes.length,2);assert.equal(writes[1].args[1],rid);assert.equal(writes[1].args[3].note,'氷なし');receiptRows[rid].lastOrderAt=Timestamp.fromMillis(now);receiptRows[rid].lastOrderVersion=2;receiptRows[rid].budget=2000;$('normalOrder').click();counts={'緑茶':1};drawCart();$('pickerReview').click();await $('send').click();assert.equal(writes[2].args[3].confirmedLastOrderVersion,2);assert.equal(writes[2].args[3].budgetConfirmation.budget,2000);saleReady=false;refreshSharedViews();assert.ok($('receiptHealth').textContent.includes('販売状況'));saleReady=true;
  isAdmin=true;adminHistorySynced=true;history=staffLiveOrders;drawHistory();assert.ok($('history').textContent.includes('担当：白'));assert.ok($('history').textContent.includes('提供済 1/2'));assert.ok($('history').textContent.includes('注文・未提供あり'));
  showAdminPage('receipts');assert.ok($('history').textContent.includes('伝票ID：receipt-test'));
- assert.ok(csvCell('=1+1').includes(String.fromCharCode(39)+'=1+1')); assert.ok(endOfDayIssues().some(x=>x.includes('未終了'))); console.log('PASS: UI startup, legacy mode, scoped shared receipt, owner, price, served, v2 send routing, admin detail, archive');
+ assert.ok(csvCell('=1+1').includes(String.fromCharCode(39)+'=1+1')); assert.ok(endOfDayIssues().some(x=>x.includes('未終了')));
+ showAdminPage('live');let head=$('history').children.flatMap(x=>x.children).flatMap(x=>x.children).find(x=>x.className==='table-tile-head');
+ assert.ok(head&&head.listeners.pointerdown&&head.listeners.pointercancel);
+ openTableVoid('2');const dialog=document.body.children.at(-1);assert.ok(dialog.open);assert.ok(dialog.textContent.includes('2卓の伝票を取消'));assert.ok(dialog.children.find(x=>x.textContent==='伝票を取消して空席に戻す').disabled);
+ receiptRows[rid].state='closed';receiptRows[rid].lastEventId='void';assignmentRows['2'].state='closed';receiptEvents=[{id:'void',receiptId:rid,scope:'receipt',action:'cancel',reason:'テスト',actorName:'管理者',createdAt:Timestamp.fromMillis(now)}];
+ assert.equal(tableState('2')[0],'empty');assert.equal(receiptOrdersFor('2',history).length,0);assert.ok(isVoidOrder(history[0]));
+ drawHistory();assert.ok(!$('history').textContent.includes('提供済 1/2'));showAdminPage('receipts');assert.ok($('history').textContent.includes('取消済（空席）'));assert.ok($('history').textContent.includes('テスト'));
+  console.log('PASS: UI startup, legacy mode, scoped shared receipt, owner, price, served, v2 send routing, admin detail, archive');
 })()
 `;
 globals.writes=writes;vm.runInNewContext(src,globals).catch(e=>{console.error(e);process.exitCode=1});
+

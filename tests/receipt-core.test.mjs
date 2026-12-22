@@ -34,3 +34,13 @@ await ops.specialPrice('3',rid2,r(rid2).revision,'緑茶',500,'特別価格');as
 const events=[...db.entries()].filter(([k])=>k.includes('receipt_events')).map(([,v])=>v);
 assert(events.find(e=>e.action==='edit'&&e.reason==='数量修正'&&e.before.subtotal===4000&&e.after.subtotal===5000));assert(events.find(e=>e.action==='cancel'&&e.reason==='重複注文'));assert(events.find(e=>e.action==='move'&&e.from==='2'&&e.to==='3'));
 assert(events.find(e=>e.action==='special_price'&&e.nextPrice===500));assert(events.find(e=>e.action==='availability'&&e.soldOut));assert(events.find(e=>e.action==='lo_reset'&&e.reason==='受付訂正'));assert(events.find(e=>e.action==='visit'&&e.nextVisit.guestCount===3));assert.ok(o('o1').servedAt['緑茶']);console.log('PASS: receipt lifecycle, roles, visits, note, sold-out, special price, LO warning/reset, budget, subtotal, audit, served timestamps, stale retries and movement');
+
+await assert.rejects(ops.voidReceipt('3',rid2,r(rid2).revision-1,'テスト'),/更新/);
+await assert.rejects(ops.voidReceipt('3',rid2,r(rid2).revision,''),/取消理由/);
+role=false;await assert.rejects(ops.voidReceipt('3',rid2,r(rid2).revision,'テスト'),/管理者/);role=true;
+const original=o('o4');await ops.voidReceipt('3',rid2,r(rid2).revision,'重複伝票');
+assert.equal(r(rid2).state,'closed');assert.equal(a('3').state,'closed');assert.equal(r(rid2).productSubtotal,2000);assert.deepEqual(o('o4'),original);
+const voidEvent=db.get(key('club_kiss_receipt_events',r(rid2).lastEventId));assert.equal(voidEvent.action,'cancel');assert.equal(voidEvent.scope,'receipt');assert.equal(voidEvent.reason,'重複伝票');
+await assert.rejects(ops.voidReceipt('3',rid2,r(rid2).revision,'再取消'),/終了/);
+const newId=await ops.open('3','白',a('3').revision,visit);assert.notEqual(newId,rid2);assert.equal(r(newId).productSubtotal,0);
+console.log('PASS: whole receipt void, role and stale guards, immutable original orders, new receipt');

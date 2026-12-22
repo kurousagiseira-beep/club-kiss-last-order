@@ -62,3 +62,11 @@
 
 ## テスト結果と未完了
 Nodeのトランザクションモック、DOMモック、JavaScript構文検査に合格。テストは現行リポジトリの tests/receipt-core.test.mjs と tests/receipt-ui.test.cjs から再実行できる（node tests/receipt-core.test.mjs ／ node tests/receipt-ui.test.cjs）。本番データ、Firebaseのルール、receipt_v2切替フラグは未変更。本番実機・Rules Emulator・バックグラウンドのプッシュ通知・会計連携・個人認証・バックアップ復旧は要検証。新機能のコードは完成しているが、ライブ運用可能との判定は上記完了条件の達成後とする。
+
+
+### 管理者の伝票全体取消（卓番号長押し、650ms）
+- 卓自体は残す。現伝票の取消理由入力と確定後、卓を空席に戻す。通常終了とは区別する。スタッフ不可。
+- V2：`club_kiss_receipts.state == 'closed'` かつ `lastEventId` で参照した `club_kiss_receipt_events` の `action == 'cancel'` / `scope == 'receipt'` が伝票全体取消。会計連携時は**伝票全体を除外**する。元の `productSubtotal`、注文原本、提供状況を監査用に保存するため、原本を単純集計しない。CSVでは取消済と明示し金額を0扱いにする。取消理由・操作アカウント・日時・旧小計はイベントに保存。明細単位取消は `scope` がない別イベント。通常終了は `action == 'close'`。
+- 従来方式：当営業日・現在の卓割当の範囲の注文ドキュメントを `deleted:true` とし、`legacyVoidId/legacyVoidReason/legacyVoidAt/legacyVoidBy` を残す。担当を未設定に戻す。別卓・前の伝票は変更しない。旧端末による同時注文が漏れた場合は隠さず表示する。手入力の注文済み商品・未対応の旧内勤要請は取消の前に確認が必要。注文なしの旧卓は担当解除のみ。
+- 既存 Firestore ルールによる管理者専用の更新・イベント作成を利用（ルール再公開不要）。会計・在庫・決済システムには書き込まない。
+
