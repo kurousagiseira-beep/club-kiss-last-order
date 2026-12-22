@@ -35,7 +35,20 @@ try{
  await assertFails(setDoc(doc(staff,C,'receipt_estimates_'+day()),{entries:{}}));
  await setDoc(doc(admin,C,'receipt_estimates_'+day()),{entries:{[rid]:{mode:'manual',amount:5000,taxIncluded:false,revision:1,updatedAt:serverTimestamp()}}});
  assert.equal((await get(staff,C,'receipt_estimates_'+day())).entries[rid].amount,5000);
- await A.submit('3',rid,crypto.randomUUID(),{...order('3','内勤','last'),confirmedLastOrderVersion:(await get(admin,R,rid)).lastOrderVersion},'lo-admin');assert.equal((await get(admin,R,rid)).productSubtotal,7000);await A.close('3',rid,(await get(admin,R,rid)).revision);
+ const reviewRev=(await get(admin,R,rid)).revision;
+ await assert.rejects(S.reviewCheckout('3',rid,reviewRev,1,'ヘルプB'),/担当者・内勤/);
+ await assertFails(B.reviewCheckout('3',rid,reviewRev,1,'ヘルプB'));
+ await assert.rejects(S.reviewCheckout('3',rid,reviewRev,0,'担当A'),/基本料金/);
+ await S.reviewCheckout('3',rid,reviewRev,1,'担当A');
+ let reviewed=await get(admin,R,rid);assert.equal(reviewed.checkoutReview.by,'担当A');assert.equal(reviewed.checkoutReview.revision,reviewed.revision);
+ assert.equal((await get(staff,R,rid)).checkoutReview.by,'担当A');
+ await assert.rejects(S.reviewCheckout('3',rid,reviewed.revision,1,'担当A'),/確認済み/);
+ await assertFails(updateDoc(doc(staff,R,rid),{state:'closed',revision:reviewed.revision+1,updatedAt:serverTimestamp()}));
+ await setDoc(doc(admin,C,'receipt_estimates_'+day()),{entries:{[rid]:{mode:'manual',amount:6000,taxIncluded:false,revision:2,updatedAt:serverTimestamp()}}});
+ await A.reviewCheckout('3',rid,reviewed.revision,2,'内勤');
+ reviewed=await get(admin,R,rid);assert.equal(reviewed.checkoutReview.by,'内勤');assert.equal(reviewed.checkoutReview.estimateRevision,2);
+ console.log('PASS owner/back-office checkout review, helper denied by Firestore, stale estimate and receipt transitions');
+ await A.submit('3',rid,crypto.randomUUID(),{...order('3','内勤','last'),confirmedLastOrderVersion:(await get(admin,R,rid)).lastOrderVersion},'lo-admin');assert.equal((await get(admin,R,rid)).productSubtotal,7000);assert.notEqual((await get(admin,R,rid)).checkoutReview.revision,(await get(admin,R,rid)).revision);await A.close('3',rid,(await get(admin,R,rid)).revision);
  const next=await S.open('3','担当A',(await get(admin,T,'3')).revision,meta,'ヘルプB');assert.notEqual(next,rid);
  console.log('PASS owner/admin LO, staff cannot close/void/edit prices, admin estimate config, fresh receipt');
 }finally{await env.cleanup()}
