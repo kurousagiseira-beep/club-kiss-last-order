@@ -20,6 +20,7 @@ class Element {
 const els={};
 const get=id=>els[id]??=(new Element());
 get('billPlan').value='normal';get('billGuests').value='1';get('billNominations').value='1';get('abPlan').value='normal';get('abGuests').value='1';get('abNoms').value='1';get('abTable').value='2';
+for(const page of ['tables','receipt','history']){const b=new Element('button');b.dataset.staffPage=page;get('staffNav').append(b)}
 for(const c of ['all','frequent','soft','alcohol','bottle','other']){let b=new Element('button');b.dataset.cat=c;get('productTabs').append(b)}
 let stored=new Map(),writes=[],alerts=[],accept=true;
 const auth={currentUser:{uid:'staff-test',email:'kurousagiseira+staff@gmail.com'},onAuthStateChanged(){}};
@@ -40,6 +41,15 @@ src+=`
  receiptRows={[rid]:{receiptId:rid,table:'2',day:d,owner:'白',state:'open',revision:1,guestCount:2,visitTypes:['本指名','同伴'],visitAt:Timestamp.fromMillis(now),budget:5000,productSubtotal:2000,specialPrices:{},orderIds:['x']}};
  staffLiveOrders=[{id:'x',table:'2',receiptId:rid,receiptVersion:2,revision:1,staff:'輝',items:['緑茶 × 2'],unitPrices:{'緑茶':1000},subtotal:2000,served:{'緑茶':1},checked:false,createdAt:Timestamp.fromMillis(now),date:'test'},{id:'y',table:'2',staff:'京磨',items:['緑茶 × 9'],unitPrices:{'緑茶':1000},subtotal:9000,createdAt:Timestamp.fromMillis(now)}];
  refreshSharedViews();assert.ok($('activeTable').textContent.includes('担当：白'));assert.ok(!$('activeTable').textContent.includes('小計'));assert.ok(!$('activeTable').textContent.includes('円'));assert.ok($('sharedReceiptBody').textContent.includes('2,000円'));assert.ok(!$('sharedReceiptBody').textContent.includes('提供'));assert.ok($('sharedReceiptBody').textContent.includes('2名'));assert.ok($('sharedReceiptBody').textContent.includes('本指名'));assert.ok($('sharedReceiptBody').textContent.includes('商品予算'));assert.equal(receiptOrdersFor('2',staffLiveOrders).length,1);
+ // Staff navigation: floor, full receipt plus fixed order controls, and scoped history are distinct.
+ showStaffPage('tables',false);assert.equal($('staffTablePanel').hidden,false);assert.equal($('staffOrderBar').hidden,true);assert.equal($('orderHistorySection').hidden,true);
+ $('tables').children[1].click();assert.equal(table,'3');assert.equal(staffPage,'receipt');assert.equal($('staffTablePanel').hidden,true);assert.equal($('sharedReceiptPanel').hidden,false);assert.equal($('staffServicePanel').hidden,false);assert.equal($('staffOrderBar').hidden,false);assert.ok($('staffBarContext').textContent.includes('3卓'));
+ assert.equal($('setTableOwner').textContent,'新規伝票を開始');
+ $('staffNav').children[2].click();assert.equal($('orderHistorySection').hidden,false);assert.equal($('staffOrderBar').hidden,true);assert.ok($('historyTitle').textContent.includes('3卓'));
+ $('staffNav').children[0].click();$('tables').children[0].click();assert.equal(table,'2');assert.equal($('setTableOwner').textContent,'担当・卓設定');assert.ok($('staffBarContext').textContent.includes('担当：白'));
+ sharedPrices={'緑茶':1000,'コーラ':2000,'ビール':2000};counts={'緑茶':1,'コーラ':1};drawProducts();drawCart();assert.ok($('pickerMiniCart').textContent.includes('緑茶 × 1'));assert.ok($('pickerMiniCart').textContent.includes('コーラ × 1'));assert.ok($('pickerQuickTotal').textContent.includes('3,000円'));assert.ok($('staffDraftHint').textContent.includes('未送信'));
+ const beer=$('products').children.find(row=>row.children[0].textContent.startsWith('ビール'));assert.equal(beer.children[3].disabled,true);
+ counts={};drawCart();drawProducts();sharedPrices={'緑茶':1000};assert.equal($('staffDraftHint').hidden,true);console.log('PASS: staff tab navigation, selected table context, new receipt CTA, persistent cart summary and third-product guard');
  // Staff role boundaries and back-office LO menu.
  const originalPerson=person;person='ルパン';refreshSharedViews();assert.equal(canPlaceLastOrder(),false);assert.equal($('quickOrder').disabled,true);assert.equal($('staffMarkLO').hidden,true);
  openAssignment('3');assert.equal($('assignmentNext').hidden,false);assert.equal($('assignmentEnd').hidden,true);assert.equal($('visitBudget').disabled,true);$('assignmentDialog').close();
