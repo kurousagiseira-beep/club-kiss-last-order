@@ -1,0 +1,290 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function admin() {
+      return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";
+    }
+    function staff() {
+      return request.auth != null && request.auth.token.email == "kurousagiseira+staff@gmail.com";
+    }
+    function store() { return admin() || staff(); }
+    function dayStart() {
+      return (request.time - duration.value(9, 'h')).date() + duration.value(9, 'h');
+    }
+    function orderToday(d) {
+      return d.createdAt >= dayStart() && d.createdAt < dayStart() + duration.value(24, 'h');
+    }
+    function configPath(id) { return /databases/$(database)/documents/club_kiss_config/$(id); }
+    function receiptPath(id) { return /databases/$(database)/documents/club_kiss_receipts/$(id); }
+    function assignmentPath(id) { return /databases/$(database)/documents/club_kiss_table_assignments/$(id); }
+    function orderPath(id) { return /databases/$(database)/documents/club_kiss_orders/$(id); }
+    function eventPath(id) { return /databases/$(database)/documents/club_kiss_receipt_events/$(id); }
+    function v2On() {
+      return exists(configPath('receipt_v2')) && get(configPath('receipt_v2')).data.get('enabled', false) == true;
+    }
+    function tableValid(t) { return t in ['2','3','4','5','6','7','8','9','VIP1','VIP2','VIP3']; }
+    function nameValid(n) { return n is string && n.size() > 0 && n.size() <= 100; }
+    function idValid(id) { return id is string && id.size() == 36; }
+    function dayValid(d) { return d is string && d.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'); }
+    function isV2(d) { return d.get('receiptVersion', 0) == 2; }
+
+    // 在庫管理アプリ（既存ルールを維持）
+    match /inventory/{itemId} {
+      allow read, write: if store();
+    }
+
+    // CLUB KISS 注文管理
+    function oldOrderCreate(d) {
+      return !v2On() && !isV2(d)
+        && d.keys().hasAll(['table','staff','items','date','createdAt','checked'])
+        && d.checked == false;
+    }
+    function lineCost(d,i) {
+      return i >= d.items.size() ? 0 : presentCost(d,i);
+    }
+    function presentCost(d,i) {
+      let name = d.productNames[i];
+      let qty = d.productQuantities[i];
+      let price = d.unitPrices.get(name,-1);
+      return name is string && name.size() > 0 && name.size() <= 100
+        && qty is int && qty >= 1 && qty <= 999 && price is int && price >= 0 && price <= 100000000
+        && d.items[i] == name + ' × ' + string(qty)
+        ? qty * price : -1000000000000000;
+    }
+    function soldList() {
+      return exists(configPath('order_availability')) ? get(configPath('order_availability')).data.get('soldOutProducts', []) : [];
+    }
+    function productOrderValid(d, r) {
+      let base = get(configPath('prices')).data.get('items', {});
+      let special = r.get('specialPrices', {});
+      let sold = soldList();
+      let sum = lineCost(d,0)+lineCost(d,1);
+      return d.orderKind in ['normal','last'] && d.items is list && d.items.size() >= 1 && d.items.size() <= 2
+        && d.productNames is list && d.productNames.size() == d.items.size()
+        && d.productNames.toSet().size() == d.items.size() && d.productQuantities is list && d.productQuantities.size() == d.items.size()
+        && d.unitPrices is map && d.unitPrices.keys().size() == d.items.size()
+        && d.unitPrices.keys().hasAll(d.productNames)
+        && d.unitPrices.keys().hasOnly(base.keys().concat(special.keys()))
+        && d.unitPrices.diff(base).changedKeys().hasOnly(special.keys())
+        && d.unitPrices.diff(special).changedKeys().size() == 0
+        && !d.unitPrices.keys().hasAny(sold)
+        && d.subtotal is int && d.subtotal >= 0 && sum == d.subtotal
+        && (r.lastOrderAt == null || d.get('confirmedLastOrderVersion', -1) == r.lastOrderVersion)
+        && (r.budget == null || r.productSubtotal + d.subtotal <= r.budget
+          || (d.get('budgetConfirmation', {}).get('budget', -1) == r.budget
+            && d.get('budgetConfirmation', {}).get('before', -1) == r.productSubtotal));
+    }
+    function requestOrderValid(d) {
+      return d.get('requestKind','') in ['checkout','supplies','help']
+        && d.items is list && d.items.size() > 0 && d.items.size() <= 3
+        && d.items.hasOnly(['🧾 会計依頼','🧊 氷 依頼','🧊 灰皿交換 依頼','🧊 内勤呼び出し 依頼','🔔 内勤対応依頼'])
+        && !d.keys().hasAny(['subtotal','unitPrices','orderKind','productNames','productQuantities']);
+    }
+    function newOrderCreate(d, oid) {
+      let r = get(receiptPath(d.receiptId)).data;
+      let after = getAfter(receiptPath(d.receiptId)).data;
+      let a = get(assignmentPath(d.table)).data;
+      return v2On() && isV2(d) && idValid(d.receiptId) && tableValid(d.table)
+        && d.keys().hasOnly(['table','staff','items','date','createdAt','checked','note','orderKind','unitPrices','subtotal','confirmedLastOrderVersion','budgetConfirmation','requestKind','receiptId','receiptVersion','originalTable','day','dayStart','creatorUid','clientFingerprint','revision','served','servedAt','productNames','productQuantities'])
+        && d.creatorUid == request.auth.uid && d.createdAt == request.time
+        && d.dayStart == dayStart() && d.day == r.day && d.dayStart == r.dayStart
+        && d.originalTable == d.table && d.revision == 1 && d.checked == false
+        && d.served == {} && d.servedAt == {} && d.date is string && nameValid(d.staff)
+        && d.note is string && d.note.size() <= 300
+        && d.clientFingerprint is string && d.clientFingerprint.size() <= 30000
+        && a.receiptId == d.receiptId && a.state == 'open' && a.dayStart == dayStart()
+        && r.state == 'open' && r.table == d.table && r.dayStart == dayStart()
+        && after.orderIds == r.orderIds.concat([oid]) && after.revision == r.revision + 1
+        && (d.get('requestKind','') == '' ? productOrderValid(d,r) : requestOrderValid(d));
+    }
+    function eventMatches(id, receiptId, actions) {
+      let e = getAfter(eventPath(id)).data;
+      return idValid(id) && !exists(eventPath(id)) && e.receiptId == receiptId && e.action in actions
+        && e.actorUid == request.auth.uid && e.createdAt == request.time;
+    }
+    function adminOrderUpdate(a,b,oid) {
+      let r = getAfter(receiptPath(a.receiptId)).data;
+      let e = getAfter(eventPath(b.lastEventId)).data;
+      return v2On() && isV2(a) && isV2(b) && r.state == 'open' && r.table == b.table
+        && b.revision == a.revision + 1 && r.lastEventId == b.lastEventId
+        && b.diff(a).affectedKeys().hasOnly(['table','previousTable','tableMovedAt','lastEventId','revision','updatedAt','checked','items','unitPrices','subtotal','served','servedAt','deleted','editedAt','productNames','productQuantities'])
+        && eventMatches(b.lastEventId,a.receiptId,['edit','cancel','serve','check','move'])
+        && (e.action == 'move' || e.orderId == oid);
+    }
+    match /club_kiss_orders/{orderId} {
+      allow list: if admin() || (staff() && orderToday(resource.data));
+      allow get: if admin() || (staff() && (!exists(orderPath(orderId)) || orderToday(resource.data)));
+      allow create: if store() && (oldOrderCreate(request.resource.data) || newOrderCreate(request.resource.data,orderId));
+      allow update: if admin() && ((!isV2(resource.data) && !isV2(request.resource.data))
+        || adminOrderUpdate(resource.data,request.resource.data,orderId));
+      allow delete: if false;
+    }
+
+    // 卓割当：従来モードでも担当を共有できる。新伝票は有効化後のみ。
+    function oldAssignmentValid(t,d) {
+      return tableValid(t) && d.table == t && dayValid(d.day) && d.dayStart == dayStart()
+        && d.keys().hasOnly(['table','day','dayStart','owner','plan','guests','nominations','receiptId','openedAt','revision','updatedAt'])
+        && nameValid(d.owner) && d.plan in ['normal','quick']
+        && d.guests is int && d.guests >= 1 && d.guests <= 100
+        && d.nominations is int && d.nominations >= 0 && d.nominations <= d.guests
+        && (d.plan != 'quick' || d.nominations == 0) && idValid(d.receiptId)
+        && (d.openedAt == null || (d.openedAt is timestamp && d.openedAt >= dayStart() && d.openedAt <= request.time))
+        && d.revision is int && d.revision >= 1 && d.updatedAt == request.time;
+    }
+    function oldAssignmentUpdate(a,b,t) {
+      return !v2On() && !isV2(a) && oldAssignmentValid(t,b) && b.revision == a.revision + 1
+        && ((a.dayStart != b.dayStart && a.receiptId != b.receiptId && (b.openedAt == null || (admin() && b.openedAt == request.time)))
+          || (a.dayStart == b.dayStart && a.day == b.day
+            && ((a.receiptId == b.receiptId && a.openedAt == b.openedAt)
+              || (admin() && a.receiptId != b.receiptId && b.openedAt == request.time))));
+    }
+    function newPointerValid(t,d) {
+      let r = getAfter(receiptPath(d.receiptId)).data;
+      return v2On() && tableValid(t) && isV2(d)
+        && d.keys().hasOnly(['receiptVersion','table','day','dayStart','owner','receiptId','openedAt','revision','state','updatedAt'])
+        && d.table == t && d.receiptId == r.receiptId && d.day == r.day && d.dayStart == r.dayStart
+        && d.owner == r.owner && d.openedAt == r.openedAt
+        && d.revision is int && d.revision >= 1 && d.updatedAt == request.time
+        && ((d.state == 'open' && r.state == 'open' && r.table == t)
+          || (d.state == 'closed' && r.state == 'closed' && r.table == t)
+          || (d.state == 'moved' && r.state == 'open' && r.table != t));
+    }
+    match /club_kiss_table_assignments/{tableId} {
+      allow get, list: if store();
+      allow create: if store() && request.resource.data.revision == 1
+        && ((!v2On() && oldAssignmentValid(tableId,request.resource.data)
+          && (request.resource.data.openedAt == null || (admin() && request.resource.data.openedAt == request.time)))
+          || (admin() && newPointerValid(tableId,request.resource.data)));
+      allow update: if store() && (oldAssignmentUpdate(resource.data,request.resource.data,tableId)
+        || (newPointerValid(tableId,request.resource.data)
+          && request.resource.data.revision == resource.data.revision + 1
+          && (admin() || (isV2(resource.data) && resource.data.state == 'open'
+            && resource.data.dayStart == dayStart()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner','revision','updatedAt'])))));
+      allow delete: if false;
+    }
+
+    // 共有伝票。スタッフは注文追加・担当変更・LO受付だけ可能。
+    function receiptValid(d,id) {
+      return isV2(d) && d.receiptId == id && idValid(id) && tableValid(d.table) && nameValid(d.owner)
+        && d.keys().hasOnly(['receiptVersion','receiptId','table','owner','day','dayStart','state','orderIds','revision','openedAt','updatedAt','closedAt','visitAt','guestCount','visitTypes','budget','productSubtotal','specialPrices','lastOrderAt','lastOrderVersion','lastOrderBy','lastEventId'])
+        && dayValid(d.day) && d.dayStart is timestamp && d.openedAt is timestamp
+        && d.visitAt is timestamp && d.visitAt >= d.dayStart && d.visitAt <= request.time + duration.value(1,'m')
+        && d.guestCount is int && d.guestCount >= 1 && d.guestCount <= 100
+        && d.visitTypes is list && d.visitTypes.size() > 0 && d.visitTypes.size() <= 4
+        && d.visitTypes.toSet().size() == d.visitTypes.size() && d.visitTypes.hasOnly(['本指名','新規','飲み直し','同伴'])
+        && (d.budget == null || (d.budget is int && d.budget >= 0 && d.budget <= 100000000))
+        && d.productSubtotal is int && d.productSubtotal >= 0
+        && d.specialPrices is map && d.orderIds is list && d.orderIds.size() <= 200
+        && d.state in ['open','closed'] && d.revision is int && d.revision >= 1 && idValid(d.lastEventId)
+        && d.updatedAt == request.time;
+    }
+    function activePointer(d) {
+      let a = getAfter(assignmentPath(d.table)).data;
+      return a.receiptId == d.receiptId && a.state == 'open' && a.owner == d.owner;
+    }
+    function receiptAppend(a,b) {
+      let oid = b.orderIds[a.orderIds.size()];
+      let o = getAfter(orderPath(oid)).data;
+      return a.dayStart == dayStart() && a.state == 'open' && b.state == 'open'
+        && b.orderIds == a.orderIds.concat([oid]) 
+        && o.receiptId == a.receiptId && o.table == a.table && o.creatorUid == request.auth.uid && o.createdAt == request.time
+        && b.diff(a).affectedKeys().hasOnly(['orderIds','revision','updatedAt','productSubtotal','lastOrderAt','lastOrderVersion','lastOrderBy','lastEventId'])
+        && b.productSubtotal == a.productSubtotal + o.get('subtotal',0)
+        && ((o.get('orderKind','') == 'last' && a.lastOrderAt == null
+              && b.lastOrderAt == request.time && b.lastOrderVersion == b.revision && b.lastOrderBy == o.staff
+              && eventMatches(b.lastEventId,a.receiptId,['lo']))
+          || ((o.get('orderKind','') != 'last' || a.lastOrderAt != null)
+              && b.lastOrderAt == a.lastOrderAt && b.lastOrderVersion == a.lastOrderVersion
+              && b.get('lastOrderBy','') == a.get('lastOrderBy','') && b.lastEventId == a.lastEventId));
+    }
+    function staffOwner(a,b) {
+      return a.dayStart == dayStart() && a.state == 'open' && b.state == 'open'
+        && b.diff(a).affectedKeys().hasOnly(['owner','revision','updatedAt','lastEventId'])
+        && activePointer(b) && eventMatches(b.lastEventId,a.receiptId,['owner']);
+    }
+    function staffLO(a,b) {
+      return a.dayStart == dayStart() && a.state == 'open' && b.state == 'open' && a.lastOrderAt == null
+        && b.diff(a).affectedKeys().hasOnly(['lastOrderAt','lastOrderVersion','lastOrderBy','revision','updatedAt','lastEventId'])
+        && b.lastOrderAt == request.time && b.lastOrderVersion == b.revision && nameValid(b.lastOrderBy)
+        && eventMatches(b.lastEventId,a.receiptId,['lo']);
+    }
+    function adminReceiptUpdate(a,b) {
+      return a.state == 'open' && b.orderIds == a.orderIds
+        && eventMatches(b.lastEventId,a.receiptId,['visit','owner','close','move','edit','cancel','serve','check','lo','lo_reset','special_price'])
+        && (b.state == 'closed' ? getAfter(assignmentPath(b.table)).data.state == 'closed' : activePointer(b));
+    }
+    match /club_kiss_receipts/{receiptId} {
+      allow list, get: if admin() || (staff() && resource.data.dayStart == dayStart());
+      allow create: if admin() && v2On() && receiptValid(request.resource.data,receiptId)
+        && request.resource.data.dayStart == dayStart() && request.resource.data.state == 'open'
+        && request.resource.data.revision == 1 && request.resource.data.orderIds == []
+        && request.resource.data.productSubtotal == 0 && request.resource.data.specialPrices == {}
+        && request.resource.data.lastOrderAt == null && request.resource.data.lastOrderVersion == 0
+        && request.resource.data.openedAt == request.time && activePointer(request.resource.data)
+        && eventMatches(request.resource.data.lastEventId,receiptId,['open']);
+      allow update: if store() && v2On() && isV2(resource.data) && isV2(request.resource.data)
+        && request.resource.data.receiptId == receiptId && request.resource.data.updatedAt == request.time
+        && request.resource.data.orderIds.size() <= 200 && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.day == resource.data.day && request.resource.data.dayStart == resource.data.dayStart
+        && request.resource.data.openedAt == resource.data.openedAt
+        && ((request.resource.data.orderIds.size() == resource.data.orderIds.size()+1 && receiptAppend(resource.data,request.resource.data))
+          || (admin() && receiptValid(request.resource.data,receiptId) && adminReceiptUpdate(resource.data,request.resource.data))
+          || (staff() && (staffOwner(resource.data,request.resource.data) || staffLO(resource.data,request.resource.data))));
+      allow delete: if false;
+    }
+
+    // 訂正・提供・移動・単価等の監査履歴は追記専用。
+    match /club_kiss_receipt_events/{eventId} {
+      allow get, list: if admin() || (staff() && resource.data.dayStart == dayStart());
+      allow create: if store() && v2On() && idValid(eventId)
+        && request.resource.data.actorUid == request.auth.uid && request.resource.data.createdAt == request.time
+        && (request.resource.data.action == 'availability'
+          ? (admin() && request.resource.data.receiptId == '' && getAfter(configPath('order_availability')).data.lastEventId == eventId)
+          : (getAfter(receiptPath(request.resource.data.receiptId)).data.lastEventId == eventId
+            && (admin() || request.resource.data.action in ['owner','lo'])));
+      allow update, delete: if false;
+    }
+
+    // 既存設定の権限を維持。新規フラグと販売状況だけ制限。
+    function saleValid(d,rev) {
+      let e = getAfter(eventPath(d.lastEventId)).data;
+      return v2On() && d.keys().hasOnly(['items','soldOutProducts','lastEventId','revision','updatedAt'])
+        && d.items is map && d.revision == rev && d.updatedAt == request.time
+        && eventMatches(d.lastEventId,'',['availability'])
+        && d.items.get(e.product,null) is bool && d.items[e.product] == e.soldOut
+        && d.soldOutProducts is list && (e.product in d.soldOutProducts) == e.soldOut;
+    }
+    function flagValid(d) { return d.keys().hasOnly(['enabled']) && d.enabled is bool; }
+    match /club_kiss_config/{configId} {
+      allow read: if store();
+      allow create: if admin() && ((configId == 'receipt_v2' && flagValid(request.resource.data))
+        || (configId == 'order_availability' && saleValid(request.resource.data,1))
+        || !(configId in ['receipt_v2','order_availability']));
+      allow update: if admin() && ((configId == 'receipt_v2' && flagValid(request.resource.data))
+        || (configId == 'order_availability' && saleValid(request.resource.data,resource.data.revision+1))
+        || !(configId in ['receipt_v2','order_availability']));
+      allow delete: if admin() && !(configId in ['receipt_v2','order_availability']);
+    }
+
+    // 以下は既存ルールと同じ。
+    match /club_kiss_admin_push_tokens/{tokenId} {
+      allow create, update: if admin() && request.resource.data.uid == request.auth.uid;
+      allow read, delete: if admin();
+    }
+    match /club_kiss_help_requests/{requestId} {
+      allow read, create, update: if store();
+    }
+    match /club_kiss_existing/{recordId} {
+      allow read: if admin();
+      allow create, update: if store()
+        && request.resource.data.keys().hasAll(['table','day','staff','items','updatedAt'])
+        && request.resource.data.keys().hasOnly(['table','day','staff','items','updatedAt'])
+        && request.resource.data.table is string && request.resource.data.day is string
+        && request.resource.data.staff is string && request.resource.data.items is map
+        && request.resource.data.updatedAt == request.time
+        && recordId == request.resource.data.day + "_" + request.resource.data.table;
+      allow delete: if false;
+    }
+  }
+}
