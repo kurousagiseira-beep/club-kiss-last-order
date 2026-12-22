@@ -147,7 +147,7 @@ dialog{max-width:calc(100vw - 24px);max-height:85dvh;overflow:auto}
 import {createReceiptOps} from './receipt-core.js?v=20261222-2';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {getFirestore,collection,addDoc,doc,updateDoc,onSnapshot,query,orderBy,where,Timestamp,serverTimestamp,setDoc,runTransaction,writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {getFirestore,collection,addDoc,doc,updateDoc,onSnapshot,query,orderBy,where,Timestamp,serverTimestamp,setDoc,runTransaction,writeBatch,getDocsFromServer} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 const app=initializeApp({apiKey:'AIzaSyDrIO42RKi0oyjkXO-z3uH7eJcuLR8_Ils',authDomain:'zaiko-c706e.firebaseapp.com',projectId:'zaiko-c706e',storageBucket:'zaiko-c706e.firebasestorage.app',messagingSenderId:'282569206342',appId:'1:282569206342:web:4d689f2ffc15887b6cb847',measurementId:'G-6CHELZ2FQ8'});
 const auth=getAuth(app),db=getFirestore(app);
 window.addEventListener('error',e=>{const node=document.getElementById('appStatus');if(node)node.textContent='アプリのエラー：'+e.message});window.addEventListener('unhandledrejection',e=>{const node=document.getElementById('appStatus');if(node)node.textContent='接続エラー：'+(e.reason?.message||String(e.reason))});
@@ -156,6 +156,7 @@ let orderKind='normal';
 let assignmentRows={},assignmentsReady=false,assignmentMessage='担当情報を確認中…',assignmentStop=null,assignmentTarget='',assignmentExpected=0;
 let staffLiveOrders=[],staffOrdersReady=false,staffOrdersMessage='注文伝票を確認中…',staffOrdersStop=null,sharedDay='',adminHistorySynced=false;
 let draftReceiptId=null,reviewedOrder=null;
+let activatingReceipts=false;
 let receiptRows={},receiptEvents=[],receiptReady=false,eventReady=false,receiptEnabled=false,receiptFlagKnown=false,receiptStops=[];
 let saleConfig={},saleReady=false,sharedPrices={},sharedPricesReady=false,reviewControls={},assignmentReceiptExpected=0,orderNote='';
 const assignmentCollection='club_kiss_table_assignments';
@@ -315,6 +316,39 @@ function openTableVoid(t){
  };
  dialog.oncancel=e=>{if(back.disabled)e.preventDefault()};dialog.append(status,ok,back);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
 }
+// Admin-only, one-way operational rollout. No migration or order deletion.
+function activationIssues(d,assignments,orders,help,manual){
+ const issues=new Set(),start=businessStartMs(d),as=Object.fromEntries(assignments.map(a=>[String(a.table),a]));
+ for(const a of assignments)if(a.receiptVersion===2?a.state==='open':a.day===d&&a.owner&&a.owner!=='未設定')issues.add(a.table+'卓：担当・利用設定あり');
+ for(const o of orders){if(o.deleted||o.receiptVersion===2)continue;const a=as[String(o.table)],cut=a?.day===d?a.openedAt?.toMillis?.():null,ms=orderTime(o),today=Number.isFinite(ms)&&ms>=start&&ms<start+86400000;if(!o.checked||today&&(!Number.isFinite(cut)||ms>=cut))issues.add(o.table+'卓：従来方式の注文・依頼あり')}
+ for(const h of help)if(h.active)issues.add(h.table+'卓：内勤対応待ち');
+ for(const m of manual)if(m.day===d&&Object.values(m.items||{}).some(n=>Number(n)>0))issues.add(m.table+'卓：手入力済み商品あり');
+ return [...issues];
+}
+async function activateReceiptMode(){
+ if(activatingReceipts||!isAdmin||auth.currentUser?.email!=='kurousagiseira@gmail.com'||receiptEnabled||!receiptFlagKnown||!assignmentsReady||!liveOrdersSynced())return alert('管理者ログイン・最新の同期を確認してください');
+ if(!confirm('全店舗端末を電子伝票モードへ切り替えます。全卓が空席で、スタッフ全員が注文入力を停止し、新版に更新済みの場合だけ実行してください。既存の注文履歴・在庫・会計は変更しません。'))return;
+ const uid=auth.currentUser.uid,d=businessDay();activatingReceipts=true;drawHistory();
+ try{
+  const [as,os,hs,ms]=await Promise.all([assignmentCollection,'club_kiss_orders',helpCollection,'club_kiss_existing'].map(name=>getDocsFromServer(collection(db,name))));
+  const data=s=>s.docs.filter(x=>x.id!=='setup').map(x=>({...x.data(),id:x.id}));
+  const assignments=data(as),orders=data(os),help=data(hs),manual=data(ms);
+  if(auth.currentUser?.uid!==uid||d!==businessDay()||!navigator.onLine)throw Error('ログイン・営業日・通信状態が変わりました');
+  const issues=activationIssues(d,assignments,orders,help,manual);
+  if(issues.length)throw Error('切替前に確認が必要です：\n'+issues.join('\n'));
+  const liveAssign=Object.fromEntries(assignments.map(x=>[String(x.table),x.revision??0]));
+  await runTransaction(db,async tx=>{
+   const flag=doc(db,'club_kiss_config','receipt_v2'),old=await tx.get(flag);
+   if(old.data()?.enabled===true)return;
+   const fresh=await Promise.all(tables.map(t=>tx.get(doc(db,assignmentCollection,t))));
+   if(auth.currentUser?.uid!==uid||d!==businessDay()||!navigator.onLine)throw Error('ログイン・営業日・通信状態が変わりました');
+   if(fresh.some((x,i)=>(x.data()?.revision??0)!==(liveAssign[tables[i]]??0))||activationIssues(d,fresh.map(x=>x.data()).filter(Boolean),[],[],[]).length)throw Error('卓設定が変わりました。最新の状態を確認してください');
+   if(activationIssues(d,Object.values(assignmentRows),history,helpRows,Object.values(sharedExisting)).length)throw Error('注文・卓設定・対応状況が更新されました。最新の状態を確認してください');
+   tx.set(flag,{enabled:true});
+  });
+  alert('電子伝票の有効化設定を保存しました。同期完了後に新規伝票を開始してください。');
+ }catch(e){alert('電子伝票を有効化できません：'+e.message)}finally{activatingReceipts=false;drawHistory()}
+}
 function drawHistory(){const tools=$('receiptOpsTools');if(tools)tools.hidden=!isAdmin||!receiptEnabled||!['live','receipts'].includes(adminPage);refreshHealth();if(isAdmin&&adminPage==='bill')abRefreshNotice();
  const visibleHistory=history.filter(o=>!o.deleted&&!isVoidOrder(o)&&(isAdmin||!staffLiveOrders.some(x=>x.id===o.id&&x.deleted)));const current=visibleHistory.filter(o=>{if(o.receiptVersion===2&&receiptRows[o.receiptId]?.state==='closed')return false;const ms=o.createdAt?.toMillis?.()||Date.parse(o.date);return !o.checked|| (o.receiptVersion===2&&receiptRows[o.receiptId]?.state==='open')|| (Number.isFinite(ms)&&businessDay(ms)===businessDay())});const entries=isAdmin?[...(adminPage==='archive'?visibleHistory:current)].sort((a,b)=>Number(!!a.checked)-Number(!!b.checked)):visibleHistory;
  const root=$('history');root.replaceChildren();if(isAdmin&&adminPage==='receipts'){drawReceiptArchive(root);return}if(isAdmin&&!receiptEnabled&&!Object.values(assignmentRows).some(a=>a.receiptVersion===2)){const move=el('button','送信済み注文の卓移動','wide');move.onclick=moveSentOrders;root.append(move);}
@@ -323,7 +357,7 @@ function drawHistory(){const tools=$('receiptOpsTools');if(tools)tools.hidden=!i
   $('pendingBanner').textContent='🔔 未確認注文：'+pending+'件';
   const overview=el('div','','order-overview');
   overview.append(el('div','未確認 '+pending+' 件','order-count'),el('div','全注文 '+visibleHistory.length+' 件','order-total'));
-  if(adminPage==='archive'){}else{const dash=el('div','','live-dashboard');for(const [label,rows] of [['未確認注文',current.filter(o=>!o.checked&&!o.requestKind)],['会計依頼',current.filter(o=>!o.checked&&o.requestKind==='checkout')],['内勤依頼',current.filter(o=>!o.checked&&o.requestKind&&o.requestKind!=='checkout')]]){const box=el('div','','live-count');box.append(el('span',label),el('strong',String(rows.length)));dash.append(box)}root.append(dash);const urgent=current.filter(o=>!o.checked).sort((a,b)=>(a.createdAt?.toMillis?.()||Date.parse(a.date)||0)-(b.createdAt?.toMillis?.()||Date.parse(b.date)||0));const queue=el('div','','live-queue');queue.append(el('h3','対応待ち'));if(!urgent.length)queue.append(el('p','現在、対応待ちの注文はありません','muted'));for(const o of urgent){const b=el('button','','queue-row');const info=el('div','','queue-info');info.append(el('strong',o.table+'卓 ｜ '+(o.staff||'不明')),el('span',orderKindLabel(o)+'｜'+(o.items||[]).join(' / ')));b.append(info,el('span','詳細 ›','queue-link'));b.onclick=()=>{openAdminTable=String(o.table);drawHistory();document.getElementById('live-table-'+String(o.table))?.scrollIntoView({block:'center',behavior:'smooth'})};queue.append(b)}root.append(queue,el('h3','全卓の状況'),el('p','卓番号を長押しすると現在の伝票を取消できます。','muted'));if(!assignmentsReady)root.append(el('p',assignmentMessage+'。担当設定の共有はまだできません。','receipt-warning'));if(!receiptEnabled||!v2Ready())root.append(el('p',receiptEnabled?'電子伝票の同期確認中：操作は保留中':'電子伝票の新機能：共有設定の有効化待ち（従来注文モード）','receipt-warning'))}
+  if(adminPage==='archive'){}else{const dash=el('div','','live-dashboard');for(const [label,rows] of [['未確認注文',current.filter(o=>!o.checked&&!o.requestKind)],['会計依頼',current.filter(o=>!o.checked&&o.requestKind==='checkout')],['内勤依頼',current.filter(o=>!o.checked&&o.requestKind&&o.requestKind!=='checkout')]]){const box=el('div','','live-count');box.append(el('span',label),el('strong',String(rows.length)));dash.append(box)}root.append(dash);const urgent=current.filter(o=>!o.checked).sort((a,b)=>(a.createdAt?.toMillis?.()||Date.parse(a.date)||0)-(b.createdAt?.toMillis?.()||Date.parse(b.date)||0));const queue=el('div','','live-queue');queue.append(el('h3','対応待ち'));if(!urgent.length)queue.append(el('p','現在、対応待ちの注文はありません','muted'));for(const o of urgent){const b=el('button','','queue-row');const info=el('div','','queue-info');info.append(el('strong',o.table+'卓 ｜ '+(o.staff||'不明')),el('span',orderKindLabel(o)+'｜'+(o.items||[]).join(' / ')));b.append(info,el('span','詳細 ›','queue-link'));b.onclick=()=>{openAdminTable=String(o.table);drawHistory();document.getElementById('live-table-'+String(o.table))?.scrollIntoView({block:'center',behavior:'smooth'})};queue.append(b)}root.append(queue,el('h3','全卓の状況'),el('p','卓番号を長押しすると現在の伝票を取消できます。','muted'));if(!assignmentsReady)root.append(el('p',assignmentMessage+'。担当設定の共有はまだできません。','receipt-warning'));if(!receiptEnabled||!v2Ready())root.append(el('p',receiptEnabled?'電子伝票の同期確認中：操作は保留中':'電子伝票の新機能：共有設定の有効化待ち（従来注文モード）','receipt-warning'));if(!receiptEnabled){const activate=el('button',activatingReceipts?'有効化を確認中…':'電子伝票を有効化','wide primary');activate.disabled=activatingReceipts||!receiptFlagKnown||!assignmentsReady||!liveOrdersSynced();activate.onclick=activateReceiptMode;root.append(activate)}}
  }
  function revisedOrder(data,items){const prices=data.unitPrices;if(!prices)return {subtotal:null};let subtotal=0;for(const item of items){const m=item.match(/^(.*?)\s*[×x]\s*(\d+)$/);if(!m||typeof prices[m[1].trim()]!=='number')return {subtotal:null};subtotal+=prices[m[1].trim()]*Number(m[2])}return {subtotal};}
  function orderEntry(o,compact=false){

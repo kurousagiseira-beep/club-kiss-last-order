@@ -24,7 +24,7 @@ for(const c of ['all','frequent','soft','alcohol','bottle','other']){let b=new E
 let stored=new Map(),writes=[],alerts=[],accept=true;
 const auth={currentUser:{uid:'staff-test',email:'kurousagiseira+staff@gmail.com'},onAuthStateChanged(){}};
 let mockData={};
-const globals={console,assert,Date,crypto:require('crypto').webcrypto,window:{addEventListener(){},scrollBy(){},navigator:{}},navigator:{onLine:true},document:{getElementById:get,createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener(){},body:new Element('body')},localStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},sessionStorage:{removeItem(){}},alert:x=>alerts.push(x),confirm:()=>accept,prompt:()=>null,initializeApp:()=>({}),getAuth:()=>auth,getFirestore:()=>({}),onAuthStateChanged(){},setInterval(){},setTimeout,clearTimeout,MutationObserver:class{observe(){}},serverTimestamp:()=>({mock:true}),doc:(_db,col,id)=>({col,id}),Timestamp:{fromMillis:ms=>({toMillis:()=>ms})},where:(...args)=>args,orderBy:()=>{},query:()=>{},collection:()=>{},onSnapshot:()=>()=>{},runTransaction:async(_db,fn)=>fn({get:async ref=>({data:()=>mockData[ref.id]}),set:(ref,fields)=>{writes.push({id:ref.id,col:ref.col,fields});if(ref.col==='club_kiss_table_assignments')mockData[ref.id]=fields;}}),setDoc:async(ref,fields)=>writes.push({id:ref.id,fields}),updateDoc:async()=>{},addDoc:async()=>({id:'request'}),setPersistence:async()=>{},browserLocalPersistence:{},Option:class extends Element{constructor(label,value){super('option');this.textContent=label;this.value=value}}};
+const globals={console,assert,Date,crypto:require('crypto').webcrypto,window:{addEventListener(){},scrollBy(){},navigator:{}},navigator:{onLine:true},document:{getElementById:get,createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener(){},body:new Element('body')},localStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},sessionStorage:{removeItem(){}},alert:x=>alerts.push(x),confirm:()=>accept,prompt:()=>null,initializeApp:()=>({}),getAuth:()=>auth,getFirestore:()=>({}),onAuthStateChanged(){},setInterval(){},setTimeout,clearTimeout,MutationObserver:class{observe(){}},serverTimestamp:()=>({mock:true}),doc:(_db,col,id)=>({col,id}),Timestamp:{fromMillis:ms=>({toMillis:()=>ms})},where:(...args)=>args,orderBy:()=>{},query:()=>{},collection:(_db,name)=>name,getDocsFromServer:async()=>({docs:[]}),onSnapshot:()=>()=>{},runTransaction:async(_db,fn)=>fn({get:async ref=>({data:()=>mockData[ref.id]}),set:(ref,fields)=>{writes.push({id:ref.id,col:ref.col,fields});if(ref.col==='club_kiss_table_assignments')mockData[ref.id]=fields;}}),setDoc:async(ref,fields)=>writes.push({id:ref.id,fields}),updateDoc:async()=>{},addDoc:async()=>({id:'request'}),setPersistence:async()=>{},browserLocalPersistence:{},Option:class extends Element{constructor(label,value){super('option');this.textContent=label;this.value=value}}};
 
 let src=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8').split('<script type="module">')[1].split('</script>')[0].replace(/import .*? from '[^']+';/g,'');
 globals.createReceiptOps=()=>({submit:async(...args)=>writes.push({args})});
@@ -48,6 +48,17 @@ src+=`
  receiptRows[rid].state='closed';receiptRows[rid].lastEventId='void';assignmentRows['2'].state='closed';receiptEvents=[{id:'void',receiptId:rid,scope:'receipt',action:'cancel',reason:'テスト',actorName:'管理者',createdAt:Timestamp.fromMillis(now)}];
  assert.equal(tableState('2')[0],'empty');assert.equal(receiptOrdersFor('2',history).length,0);assert.ok(isVoidOrder(history[0]));
  drawHistory();assert.ok(!$('history').textContent.includes('提供済 1/2'));showAdminPage('receipts');assert.ok($('history').textContent.includes('取消済（空席）'));assert.ok($('history').textContent.includes('テスト'));
+ assert.equal(activationIssues(d,[],[],[],[]).length,0);
+ assert.ok(activationIssues(d,[{table:'2',day:d,owner:'白'}],[],[],[]).length);
+ assert.ok(activationIssues(d,[],[{table:'2',checked:false,date:new Date(now).toISOString()}],[],[]).length);
+ assert.ok(activationIssues(d,[],[],[{table:'2',active:true}],[]).length);
+ assert.ok(activationIssues(d,[],[],[],[{table:'2',day:d,items:{'緑茶':1}}]).length);
+ assert.equal(activationIssues(d,[],[{table:'2',deleted:true,checked:false,date:new Date(now).toISOString()}],[],[]).length,0);
+ receiptEnabled=false;receiptFlagKnown=true;assignmentsReady=true;adminHistorySynced=true;assignmentRows={};history=[];helpRows=[];sharedExisting={};showAdminPage('live');
+ assert.ok($('history').textContent.includes('電子伝票を有効化'));
+ const n=writes.length;await activateReceiptMode();assert.equal(writes.length,n); // staff identity denied
+ auth.currentUser={uid:'admin-test',email:'kurousagiseira@gmail.com'};await activateReceiptMode();assert.equal(writes.length,n+1);assert.equal(writes.at(-1).id,'receipt_v2');assert.equal(writes.at(-1).col,'club_kiss_config');assert.equal(writes.at(-1).fields.enabled,true);
+ console.log('PASS: admin-only activation, blockers, empty-table flag write');
   console.log('PASS: UI startup, legacy mode, scoped shared receipt, owner, price, served, v2 send routing, admin detail, archive');
 })()
 `;
