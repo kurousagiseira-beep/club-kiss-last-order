@@ -41,13 +41,15 @@ try{
  const rev=(await get(admin,R,rid)).revision;await A.move('2','3',rid,rev,0);
  await Promise.all([staff1,staff2].map(db=>waitFor(rq(db),s=>s.docs.some(x=>x.id===rid&&x.data().table==='3'),'move')));
  assert.equal((await get(admin,T,'2')).state,'moved');assert.equal((await get(admin,T,'3')).state,'open');
- await assert.rejects(A.close('3',rid,(await get(admin,R,rid)).revision),/未確認/);
- await A.change({id:o1,...await get(admin,O,o1)},'serve',{index:0,delta:1});await A.change({id:o1,...await get(admin,O,o1)},'check',{checked:true});
+ const requestId=crypto.randomUUID();await H.submit('3',rid,requestId,{table:'3',staff:'ヘルプB',items:['🧊 氷 依頼'],requestKind:'supplies',date:'test',checked:false,createdAt:serverTimestamp()},'request-test');
+ await assert.rejects(A.close('3',rid,(await get(admin,R,rid)).revision),/未対応/);
+ await A.change({id:requestId,...await get(admin,O,requestId)},'check',{checked:true});
+ assert.equal((await get(admin,O,o1)).checked,false);assert.deepEqual((await get(admin,O,o1)).served,{});
  await A.close('3',rid,(await get(admin,R,rid)).revision);
  await Promise.all([staff1,staff2].map(db=>waitFor(rq(db),s=>s.docs.some(x=>x.id===rid&&x.data().state==='closed'),'closed')));
  assert.equal((await get(admin,T,'3')).state,'closed');
  await waitFor(query(collection(staff2,E),where('dayStart','==',Timestamp.fromMillis(dayStart()))),s=>['edit','cancel','move','close'].every(a=>s.docs.some(x=>x.data().action===a)),'audit');
- console.log('PASS seat move, pending-order block, provision confirmation, receipt close and shared audit');
+ console.log('PASS seat move, pending-request block, no product confirmation required, receipt close and shared audit');
  const next=await A.open('3','担当A',(await get(admin,T,'3')).revision,{guestCount:1,visitTypes:['新規'],budget:null});
  assert.notEqual(next,rid);assert.equal((await get(admin,R,next)).productSubtotal,0);
  await A.voidReceipt('3',next,(await get(admin,R,next)).revision,'テスト終了');assert.equal((await get(admin,T,'3')).state,'closed');
