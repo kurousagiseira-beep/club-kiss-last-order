@@ -59,7 +59,7 @@ service cloud.firestore {
       let special = r.get('specialPrices', {});
       let sold = soldList();
       let sum = lineCost(d,0)+lineCost(d,1);
-      return d.orderKind in ['normal','last'] && d.items is list && d.items.size() >= 1 && d.items.size() <= 2
+      return d.orderKind in ['normal','last'] && (d.orderKind == 'normal' || admin() || d.staff == r.owner) && d.items is list && d.items.size() >= 1 && d.items.size() <= 2
         && d.productNames is list && d.productNames.size() == d.items.size()
         && d.productNames.toSet().size() == d.items.size() && d.productQuantities is list && d.productQuantities.size() == d.items.size()
         && d.unitPrices is map && d.unitPrices.keys().size() == d.items.size()
@@ -111,12 +111,24 @@ service cloud.firestore {
         && eventMatches(b.lastEventId,a.receiptId,['edit','cancel','serve','check','move'])
         && (e.action == 'move' || e.orderId == oid);
     }
+    // Staff seat moves may change location fields only; never quantity/price/receipt/orderer.
+    function staffOrderMove(a,b,oid) {
+      let r = getAfter(receiptPath(a.receiptId)).data;
+      let e = getAfter(eventPath(b.lastEventId)).data;
+      return v2On() && isV2(a) && isV2(b) && a.dayStart == dayStart()
+        && r.state == 'open' && r.dayStart == dayStart() && r.table == b.table && oid in r.orderIds
+        && b.table != a.table && b.previousTable == a.table && b.tableMovedAt == request.time
+        && b.revision == a.revision + 1 && r.lastEventId == b.lastEventId
+        && b.diff(a).affectedKeys().hasOnly(['table','previousTable','tableMovedAt','lastEventId','revision'])
+        && eventMatches(b.lastEventId,a.receiptId,['move']) && e.from == a.table && e.to == b.table;
+    }
     match /club_kiss_orders/{orderId} {
       allow list: if admin() || (staff() && orderToday(resource.data));
       allow get: if admin() || (staff() && (!exists(orderPath(orderId)) || orderToday(resource.data)));
       allow create: if store() && (oldOrderCreate(request.resource.data) || newOrderCreate(request.resource.data,orderId));
-      allow update: if admin() && ((!isV2(resource.data) && !isV2(request.resource.data))
-        || adminOrderUpdate(resource.data,request.resource.data,orderId));
+      allow update: if (admin() && ((!isV2(resource.data) && !isV2(request.resource.data))
+        || adminOrderUpdate(resource.data,request.resource.data,orderId)))
+        || (staff() && staffOrderMove(resource.data,request.resource.data,orderId));
       allow delete: if false;
     }
 
@@ -149,22 +161,36 @@ service cloud.firestore {
           || (d.state == 'closed' && r.state == 'closed' && r.table == t)
           || (d.state == 'moved' && r.state == 'open' && r.table != t));
     }
+    // A staff member can occupy an empty table only in the same atomic receipt open/move.
+    function staffPointerDestination(t,d) {
+      return d.dayStart == dayStart() && d.state == 'open'
+        && (!exists(receiptPath(d.receiptId)) ||
+          (get(receiptPath(d.receiptId)).data.state == 'open'
+            && get(receiptPath(d.receiptId)).data.table != t
+            && get(receiptPath(d.receiptId)).data.dayStart == dayStart()));
+    }
+    function staffPointerUpdate(a,b,t) {
+      return (isV2(a) && a.state == 'open' && a.dayStart == dayStart()
+        && ((b.state == 'open' && b.diff(a).affectedKeys().hasOnly(['owner','revision','updatedAt']))
+          || (b.state == 'moved' && a.receiptId == b.receiptId
+            && b.diff(a).affectedKeys().hasOnly(['state','revision','updatedAt'])
+            && get(receiptPath(a.receiptId)).data.table == t)))
+        || ((isV2(a) ? a.state != 'open' : a.dayStart != dayStart()) && staffPointerDestination(t,b));
+    }
     match /club_kiss_table_assignments/{tableId} {
       allow get, list: if store();
       allow create: if store() && request.resource.data.revision == 1
         && ((!v2On() && oldAssignmentValid(tableId,request.resource.data)
           && (request.resource.data.openedAt == null || (admin() && request.resource.data.openedAt == request.time)))
-          || (admin() && newPointerValid(tableId,request.resource.data)));
+          || (newPointerValid(tableId,request.resource.data) && (admin() || staffPointerDestination(tableId,request.resource.data))));
       allow update: if store() && (oldAssignmentUpdate(resource.data,request.resource.data,tableId)
         || (newPointerValid(tableId,request.resource.data)
           && request.resource.data.revision == resource.data.revision + 1
-          && (admin() || (isV2(resource.data) && resource.data.state == 'open'
-            && resource.data.dayStart == dayStart()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner','revision','updatedAt'])))));
+          && (admin() || staffPointerUpdate(resource.data,request.resource.data,tableId))));
       allow delete: if false;
     }
 
-    // 共有伝票。スタッフは注文追加・担当変更・LO受付だけ可能。
+    // 共有伝票。スタッフ：卓開始・担当・来店情報・制限付き席移動・担当のLO。内勤のみ終了・取消・料金変更。
     function receiptValid(d,id) {
       return isV2(d) && d.receiptId == id && idValid(id) && tableValid(d.table) && nameValid(d.owner)
         && d.keys().hasOnly(['receiptVersion','receiptId','table','owner','day','dayStart','state','orderIds','revision','openedAt','updatedAt','closedAt','visitAt','guestCount','visitTypes','budget','productSubtotal','specialPrices','lastOrderAt','lastOrderVersion','lastOrderBy','lastEventId'])
@@ -203,10 +229,35 @@ service cloud.firestore {
         && b.diff(a).affectedKeys().hasOnly(['owner','revision','updatedAt','lastEventId'])
         && activePointer(b) && eventMatches(b.lastEventId,a.receiptId,['owner']);
     }
+    function staffVisit(a,b) {
+      return a.dayStart == dayStart() && a.state == 'open' && b.state == 'open'
+        && b.diff(a).affectedKeys().hasOnly(['owner','guestCount','visitTypes','visitAt','revision','updatedAt','lastEventId'])
+        && activePointer(b) && eventMatches(b.lastEventId,a.receiptId,['visit']);
+    }
+    // Check every moved order for short receipts within Firestore rule read limits.
+    function staffMovedOrder(a,b,i) {
+      return i >= a.orderIds.size() || movedOrderMatches(a,b,a.orderIds[i]);
+    }
+    function movedOrderMatches(a,b,oid) {
+      let o = getAfter(orderPath(oid)).data;
+      return o.receiptId == a.receiptId && o.table == b.table && o.lastEventId == b.lastEventId;
+    }
+    function staffReceiptMove(a,b) {
+      let src = getAfter(assignmentPath(a.table)).data;
+      let e = getAfter(eventPath(b.lastEventId)).data;
+      return a.dayStart == dayStart() && a.state == 'open' && b.state == 'open' && a.table != b.table
+        && a.orderIds.size() <= 5
+        && b.diff(a).affectedKeys().hasOnly(['table','revision','updatedAt','lastEventId'])
+        && activePointer(b) && src.state == 'moved' && src.receiptId == a.receiptId
+        && e.from == a.table && e.to == b.table
+        && eventMatches(b.lastEventId,a.receiptId,['move'])
+        && staffMovedOrder(a,b,0) && staffMovedOrder(a,b,1) && staffMovedOrder(a,b,2)
+        && staffMovedOrder(a,b,3) && staffMovedOrder(a,b,4);
+    }
     function staffLO(a,b) {
       return a.dayStart == dayStart() && a.state == 'open' && b.state == 'open' && a.lastOrderAt == null
         && b.diff(a).affectedKeys().hasOnly(['lastOrderAt','lastOrderVersion','lastOrderBy','revision','updatedAt','lastEventId'])
-        && b.lastOrderAt == request.time && b.lastOrderVersion == b.revision && nameValid(b.lastOrderBy)
+        && b.lastOrderAt == request.time && b.lastOrderVersion == b.revision && b.lastOrderBy == a.owner
         && eventMatches(b.lastEventId,a.receiptId,['lo']);
     }
     function adminReceiptUpdate(a,b) {
@@ -216,7 +267,8 @@ service cloud.firestore {
     }
     match /club_kiss_receipts/{receiptId} {
       allow list, get: if admin() || (staff() && resource.data.dayStart == dayStart());
-      allow create: if admin() && v2On() && receiptValid(request.resource.data,receiptId)
+      allow create: if store() && v2On() && receiptValid(request.resource.data,receiptId)
+        && (admin() || request.resource.data.budget == null)
         && request.resource.data.dayStart == dayStart() && request.resource.data.state == 'open'
         && request.resource.data.revision == 1 && request.resource.data.orderIds == []
         && request.resource.data.productSubtotal == 0 && request.resource.data.specialPrices == {}
@@ -230,7 +282,9 @@ service cloud.firestore {
         && request.resource.data.openedAt == resource.data.openedAt
         && ((request.resource.data.orderIds.size() == resource.data.orderIds.size()+1 && receiptAppend(resource.data,request.resource.data))
           || (admin() && receiptValid(request.resource.data,receiptId) && adminReceiptUpdate(resource.data,request.resource.data))
-          || (staff() && (staffOwner(resource.data,request.resource.data) || staffLO(resource.data,request.resource.data))));
+          || (staff() && (request.resource.data.table != resource.data.table
+            ? staffReceiptMove(resource.data,request.resource.data)
+            : (receiptValid(request.resource.data,receiptId) && (staffOwner(resource.data,request.resource.data) || staffVisit(resource.data,request.resource.data) || staffLO(resource.data,request.resource.data))))));
       allow delete: if false;
     }
 
@@ -242,7 +296,7 @@ service cloud.firestore {
         && (request.resource.data.action == 'availability'
           ? (admin() && request.resource.data.receiptId == '' && getAfter(configPath('order_availability')).data.lastEventId == eventId)
           : (getAfter(receiptPath(request.resource.data.receiptId)).data.lastEventId == eventId
-            && (admin() || request.resource.data.action in ['owner','lo'])));
+            && (admin() || request.resource.data.action in ['open','owner','visit','move','lo'])));
       allow update, delete: if false;
     }
 
