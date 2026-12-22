@@ -885,7 +885,7 @@ async function saveV2Assignment(next){
  $('assignmentDialog').close();alert(next?'新規伝票を開始しました':'担当者を共有しました')
  }catch(e){$('assignmentStatus').textContent=e.code==='permission-denied'?'権限設定の更新が必要です。内勤に確認してください。':e.message}finally{button.disabled=false}
 }
-$('assignmentEnd').onclick=async()=>{const t=assignmentTarget,a=tableAssignment(t),r=receiptRows[a?.receiptId];if(!v2Ready()||!r||!isAdmin)return;if(!confirm(t+'卓の伝票を終了しますか？ 履歴は残ります。'))return;const b=$('assignmentEnd');b.disabled=true;try{await receiptOps().close(t,r.receiptId,r.revision);$('assignmentDialog').close();alert('伝票を終了しました')}catch(e){$('assignmentStatus').textContent=e.message}finally{b.disabled=false}};
+$('assignmentEnd').onclick=async()=>{const t=assignmentTarget,a=tableAssignment(t),r=receiptRows[a?.receiptId];if(!v2Ready()||!r||!isAdmin)return;if(!confirm(t+'卓の会計確認は済んでいますか？\n確認済みの場合のみ伝票を終了して空席に戻してください。履歴は残ります。'))return;const b=$('assignmentEnd');b.disabled=true;try{await receiptOps().close(t,r.receiptId,r.revision);$('assignmentDialog').close();alert('伝票を終了しました')}catch(e){$('assignmentStatus').textContent=e.message}finally{b.disabled=false}};
 function openReceiptMove(t){
  const a=tableAssignment(t),r=receiptRows[a?.receiptId];
  if(!v2Ready()||!r||r.state!=='open')return alert('移動元の伝票と同期を確認してください');
