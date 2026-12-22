@@ -1,6 +1,6 @@
 {
-  "name": "CLUB KISS LAST ORDER",
-  "short_name": "KISS LO",
+  "name": "CLUB KISS 注文・伝票管理",
+  "short_name": "KISS 伝票",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#080808",

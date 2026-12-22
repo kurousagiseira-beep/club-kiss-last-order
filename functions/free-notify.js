@@ -24,7 +24,8 @@ async function main(){
    const claimRef=db.collection('club_kiss_push_delivery').doc(order.id);
    const claim=await db.runTransaction(async tx=>{const snap=await tx.get(claimRef);if(snap.exists)return false;tx.create(claimRef,{createdAt:Timestamp.now()});return true});
    if(!claim)continue;
-   const title='CLUB KISS｜'+String(data.table||'不明')+'卓 新規注文';
+   const label=data.requestKind==='checkout'?'会計依頼':data.requestKind?'内勤依頼':data.orderKind==='normal'?'通常注文':'ラストオーダー';
+   const title='CLUB KISS｜'+String(data.table||'不明')+'卓 '+label;
    const body=data.items.map(String).join('、').slice(0,220)||'注文が届きました';
    try{
      const response=await getMessaging().sendEachForMulticast({tokens:tokenDocs.map(d=>d.data().token),data:{title,body,url:link,orderId:order.id},webpush:{headers:{Urgency:'high'},fcmOptions:{link}}});
