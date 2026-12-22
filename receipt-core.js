@@ -39,7 +39,10 @@ export function createReceiptOps({db,doc,runTransaction,serverTimestamp,Timestam
  }
  // Legacy mode has no receipt object: mark current orders as cancelled without erasing contents.
  const legacyTime=o=>{const n=o?.createdAt?.toMillis?.();return Number.isFinite(n)?n:Date.parse(o?.date)};
- const legacyKey=o=>JSON.stringify([snapshot(o),o.staff,o.requestKind||'',legacyTime(o)]);
+ // Firestore maps can have different key insertion order in a listener vs a transaction.
+ // Compare values canonically, without dropping item order or actual changes.
+ const stableLegacy=(v)=>JSON.stringify(v,(_k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+ const legacyKey=o=>stableLegacy([snapshot(o),o.staff,o.requestKind||'',o.orderKind||'last',legacyTime(o)]);
  async function voidLegacy(t,d,expected,orders,reason){
   const actor=admin(),gid=uuid();checkTable(t);reason=String(reason||'').trim();
   if(!reason||reason.length>300)fail('取消理由を300文字以内で入力してください');
@@ -51,7 +54,14 @@ export function createReceiptOps({db,doc,runTransaction,serverTimestamp,Timestam
    const manual=await read(tx,'club_kiss_existing',d+'_'+t);
    if(manual&&Object.values(manual.items||{}).some(n=>Number(n)>0))fail('手入力の注文済み商品が残っています。内容を確認してから操作してください');
    const all=await Promise.all(orders.map(o=>read(tx,O,o.id)));
-   if(all.some((o,i)=>!o||o.receiptVersion===2||o.deleted||String(o.table)!==t||legacyTime(o)<start||legacyTime(o)>=start+86400000||!Number.isFinite(legacyTime(o))||(Number.isFinite(cutoff)&&legacyTime(o)<cutoff)||legacyKey(o)!==legacyKey(orders[i])))fail('注文内容が更新されました。最新の内容で確認してください');
+   for(let i=0;i<all.length;i++){
+    const o=all[i],before=orders[i];
+    if(!o)fail('注文が見つかりません。画面を開き直してください');
+    if(o.receiptVersion===2||o.deleted||String(o.table)!==t)fail('注文の所属または取消状態が更新されました。画面を開き直してください');
+    const time=legacyTime(o);
+    if(!Number.isFinite(time)||time<start||time>=start+86400000||Number.isFinite(cutoff)&&time<cutoff)fail('注文が現在の伝票の範囲外です。画面を開き直してください');
+    if(legacyKey(o)!==legacyKey(before))fail('注文品・金額・確認状況などが更新されました。画面を開き直してください');
+   }
    if(!all.length&&(!a||a.day!==d||a.owner==='未設定'))fail('すでに空席です');
    for(let i=0;i<orders.length;i++)tx.update(ref(O,orders[i].id),{deleted:true,legacyVoidId:gid,legacyVoidReason:reason,legacyVoidBy:actor.uid,legacyVoidAt:stamp()});
    // Do not advance the legacy cutoff: an order concurrently accepted by an old client must remain visible.

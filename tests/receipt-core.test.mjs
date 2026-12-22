@@ -44,3 +44,12 @@ const voidEvent=db.get(key('club_kiss_receipt_events',r(rid2).lastEventId));asse
 await assert.rejects(ops.voidReceipt('3',rid2,r(rid2).revision,'再取消'),/終了/);
 const newId=await ops.open('3','白',a('3').revision,visit);assert.notEqual(newId,rid2);assert.equal(r(newId).productSubtotal,0);
 console.log('PASS: whole receipt void, role and stale guards, immutable original orders, new receipt');
+// Same Firestore map values with a different insertion order must not cause a false stale warning.
+const legacy={table:'4',staff:'京磨',items:['緑茶 × 1','コーラ × 2'],unitPrices:{'緑茶':1000,'コーラ':4000},subtotal:9000,served:{'緑茶':0,'コーラ':0},checked:false,date:new Date(1000).toISOString(),orderKind:'normal'};
+db.set(key('club_kiss_orders','legacy-9000'),legacy);
+const observed={id:'legacy-9000',...legacy,unitPrices:{'コーラ':4000,'緑茶':1000},served:{'コーラ':0,'緑茶':0}};
+await assert.rejects(ops.voidLegacy('4',today,0,[{...observed,subtotal:8000}],'テスト'),/更新/);
+assert.equal(o('legacy-9000').deleted,undefined);
+await ops.voidLegacy('4',today,0,[observed],'テスト入力');
+assert.equal(o('legacy-9000').deleted,true);assert.equal(o('legacy-9000').subtotal,9000);assert.deepEqual(o('legacy-9000').items,legacy.items);assert.equal(a('4').owner,'未設定');
+console.log('PASS: legacy 9000 yen receipt, canonical map comparison and real-change rejection');
