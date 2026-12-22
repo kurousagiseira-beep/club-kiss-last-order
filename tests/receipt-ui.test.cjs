@@ -51,8 +51,22 @@ src+=`
  assert.ok(!$('sharedReceiptBody').textContent.includes('無関係なキャスト'));
  assert.ok($('sharedReceiptBody').textContent.includes('3,000円'));
  assert.ok($('pickerLiveTotal').textContent.includes('注文者：ルパン'));
+ // With a fresh phone/reload, there are no local session orders. The shared history must still work.
+ sessionOrders=[];history=[];drawHistory();assert.ok($('historyTitle').textContent.includes('2卓'));
+ assert.ok($('history').textContent.includes('注文者：ルパン'));assert.ok($('history').textContent.includes('緑茶 × 1'));
+ assert.ok(!$('history').textContent.includes('無関係なキャスト'));
+ // Optional catalogue/audit listeners must not blank out read-only order lines.
+ eventReady=false;saleReady=false;refreshSharedViews();assert.ok(!v2Ready());assert.ok($('sharedReceiptBody').textContent.includes('注文者：ルパン'));assert.ok($('history').textContent.includes('注文者：ルパン'));
+ eventReady=saleReady=true;
+ assignmentsReady=false;refreshSharedViews();assert.ok($('history').textContent.includes('同期'));assert.ok(!$('history').textContent.includes('ルパン'));assert.ok(!$('activeTable').textContent.includes('0円'));assignmentsReady=true;refreshSharedViews();
+ // Tapping the orderer's name commits the selection immediately (no scroll animation).
+ const previousPerson=person;const staffOption=$('wheel').children.find(x=>x.textContent==='ルパン');staffOption.click();assert.equal(person,'ルパン');assert.equal($('staffName').textContent,'ルパン');assert.equal($('wheel').hidden,true);
+ $('wheel').listeners.scroll();assert.equal(person,'ルパン');$('wheel').children.find(x=>x.textContent===previousPerson).click();
+ 
  isAdmin=true;adminHistorySynced=true;history=staffLiveOrders;drawHistory();
  assert.ok($('history').textContent.includes('緑茶 × 1注文者：ルパン'));
+ const grid=$('history').children.find(x=>x.className==='table-order-grid');const tile=grid.children.find(x=>x.id==='live-table-2');const preview=tile.children.find(x=>x.className==='tile-order-preview');assert.ok(preview&&preview.textContent.includes('注文者：ルパン')&&preview.textContent.includes('緑茶 × 1'));assert.equal(tile.children.find(x=>x.tagName==='DETAILS').open,false);
+ 
  showAdminPage('receipts');assert.ok($('history').textContent.includes('注文者：ルパン'));
  // A cancelled order is no longer active but the orderer is retained in the archive/audit.
  second.deleted=true;receiptEvents=[{id:'cancel-second',orderId:'second-order',receiptId:rid,action:'cancel',actorName:'管理者',reason:'入力ミス',createdAt:Timestamp.fromMillis(now)}];
