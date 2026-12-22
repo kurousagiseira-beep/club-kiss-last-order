@@ -38,6 +38,27 @@ src+=`
  receiptRows={[rid]:{receiptId:rid,table:'2',day:d,owner:'白',state:'open',revision:1,guestCount:2,visitTypes:['本指名','同伴'],visitAt:Timestamp.fromMillis(now),budget:5000,productSubtotal:2000,specialPrices:{},orderIds:['x']}};
  staffLiveOrders=[{id:'x',table:'2',receiptId:rid,receiptVersion:2,revision:1,staff:'輝',items:['緑茶 × 2'],unitPrices:{'緑茶':1000},subtotal:2000,served:{'緑茶':1},checked:true,createdAt:Timestamp.fromMillis(now),date:'test'},{id:'y',table:'2',staff:'京磨',items:['緑茶 × 9'],unitPrices:{'緑茶':1000},subtotal:9000,createdAt:Timestamp.fromMillis(now)}];
  refreshSharedViews();assert.ok($('activeTable').textContent.includes('担当：白'));assert.ok($('activeTable').textContent.includes('2,000円'));assert.ok($('sharedReceiptBody').textContent.includes('提供 1/2'));assert.ok($('sharedReceiptBody').textContent.includes('2名'));assert.ok($('sharedReceiptBody').textContent.includes('本指名'));assert.ok($('sharedReceiptBody').textContent.includes('商品予算'));assert.equal(receiptOrdersFor('2',staffLiveOrders).length,1);
+ // Same item, separate senders (one is not the table owner); never merge the order history.
+ const originalOrders=staffLiveOrders;
+ const second={...originalOrders[0],id:'second-order',staff:'ルパン',items:['緑茶 × 1'],subtotal:1000,served:{},orderKind:'normal',date:'second'};
+ staffLiveOrders=[...originalOrders,second,{...second,id:'other-table',table:'3',receiptId:'other-receipt',staff:'無関係なキャスト'}];
+ receiptRows[rid].productSubtotal=3000;receiptRows[rid].orderIds=['x','second-order'];
+ refreshSharedViews();
+ const orderLines=$('sharedReceiptBody').children.filter(n=>n.className==='receipt-line orderer-line');
+ assert.equal(orderLines.length,2);
+ assert.ok(orderLines.some(n=>n.textContent.includes('緑茶 × 2注文者：輝')));
+ assert.ok(orderLines.some(n=>n.textContent.includes('緑茶 × 1注文者：ルパン')));
+ assert.ok(!$('sharedReceiptBody').textContent.includes('無関係なキャスト'));
+ assert.ok($('sharedReceiptBody').textContent.includes('3,000円'));
+ assert.ok($('pickerLiveTotal').textContent.includes('注文者：ルパン'));
+ isAdmin=true;adminHistorySynced=true;history=staffLiveOrders;drawHistory();
+ assert.ok($('history').textContent.includes('緑茶 × 1注文者：ルパン'));
+ showAdminPage('receipts');assert.ok($('history').textContent.includes('注文者：ルパン'));
+ // A cancelled order is no longer active but the orderer is retained in the archive/audit.
+ second.deleted=true;receiptEvents=[{id:'cancel-second',orderId:'second-order',receiptId:rid,action:'cancel',actorName:'管理者',reason:'入力ミス',createdAt:Timestamp.fromMillis(now)}];
+ drawHistory();assert.ok($('history').textContent.includes('元の注文者：ルパン'));assert.ok($('history').textContent.includes('操作：管理者'));
+ showAdminPage('live');isAdmin=false;history=[];staffLiveOrders=originalOrders;receiptRows[rid].productSubtotal=2000;receiptRows[rid].orderIds=['x'];receiptEvents=[];refreshSharedViews();
+ console.log('PASS: same product separately attributed by orderer, correct total, table scope, archive and cancellation actor');
  assert.ok(pickerProductList().includes('緑茶'));productCat='frequent';assert.equal(pickerProductList()[0],'緑茶');productCat='all';saleConfig={items:{'緑茶':true}};drawProducts();assert.ok($('products').textContent.includes('売り切れ'));saleConfig={};$('normalOrder').click();assert.equal(draftReceiptId,rid);counts={'緑茶':1};$('orderNote').value='氷なし';$('orderNote').oninput();drawCart();$('pickerReview').click();assert.ok($('summary').textContent.includes('単価 1,000円'));await $('send').click();assert.equal(writes.length,2);assert.equal(writes[1].args[1],rid);assert.equal(writes[1].args[3].note,'氷なし');receiptRows[rid].lastOrderAt=Timestamp.fromMillis(now);receiptRows[rid].lastOrderVersion=2;receiptRows[rid].budget=2000;$('normalOrder').click();counts={'緑茶':1};drawCart();$('pickerReview').click();await $('send').click();assert.equal(writes[2].args[3].confirmedLastOrderVersion,2);assert.equal(writes[2].args[3].budgetConfirmation.budget,2000);saleReady=false;refreshSharedViews();assert.ok($('receiptHealth').textContent.includes('販売状況'));saleReady=true;
  isAdmin=true;adminHistorySynced=true;history=staffLiveOrders;drawHistory();assert.ok($('history').textContent.includes('担当：白'));assert.ok($('history').textContent.includes('提供済 1/2'));assert.ok($('history').textContent.includes('注文・未提供あり'));
  showAdminPage('receipts');assert.ok($('history').textContent.includes('伝票ID：receipt-test'));
