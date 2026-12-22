@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing';
+import {doc,setDoc,getDoc,serverTimestamp,Timestamp,runTransaction,updateDoc} from 'firebase/firestore';
+const source=readFileSync(new URL('../../receipt-core.js',import.meta.url));
+const {createReceiptOps}=await import('data:text/javascript;base64,'+source.toString('base64'));
+const env=await initializeTestEnvironment({projectId:'demo-kiss-rules',firestore:{host:'127.0.0.1',port:8088,rules:readFileSync(new URL('../../firestore.rules',import.meta.url),'utf8')}});
+const admin=env.authenticatedContext('admin',{email:'kurousagiseira@gmail.com'}).firestore(),staff=env.authenticatedContext('staff',{email:'kurousagiseira+staff@gmail.com'}).firestore();
+const day=()=>new Date(Date.now()-9*3600000).toISOString().slice(0,10),dayStart=d=>Date.parse((d||day())+'T18:00:00+09:00');
+const make=(db,isAdmin)=>createReceiptOps({db,doc,runTransaction,serverTimestamp,Timestamp,tables:['2','3','4','5'],day,dayStart,user:()=>({uid:isAdmin?'admin':'staff'}),isAdmin:()=>isAdmin});
+const B=createReceiptOps({db:staff,doc,runTransaction,serverTimestamp,Timestamp,tables:['2','3','4','5'],day,dayStart,user:()=>({uid:'staff'}),isAdmin:()=>true});
+const A=make(admin,true),S=make(staff,false),C='club_kiss_config',O='club_kiss_orders',R='club_kiss_receipts',T='club_kiss_table_assignments';
+const get=async(db,c,id)=>(await getDoc(doc(db,c,id))).data();
+const order=(table,staff,kind='normal')=>({table,staff,items:['緑茶 × 1'],unitPrices:{'緑茶':1000},subtotal:1000,checked:false,orderKind:kind,date:'test',createdAt:serverTimestamp()});
+try{
+ await env.clearFirestore();await setDoc(doc(admin,C,'receipt_v2'),{enabled:true});await setDoc(doc(admin,C,'prices'),{items:{'緑茶':1000}});
+ const meta={guestCount:1,visitTypes:['本指名'],budget:null,visitMs:dayStart()+1000};
+ const rid=await S.open('2','担当A',0,meta,'ヘルプB');assert.equal((await get(admin,R,rid)).owner,'担当A');
+ await assert.rejects(S.open('2','ヘルプB',1,meta,'ヘルプB'),/更新/);
+ await assert.rejects(S.open('4','ヘルプB',0,{...meta,budget:1000},'ヘルプB'),/予算/);
+ await S.owner('2',rid,'担当A',1,'ヘルプB',{...meta,guestCount:2},(await get(admin,R,rid)).revision);assert.equal((await get(staff,R,rid)).guestCount,2);
+ await assert.rejects(S.submit('2',rid,crypto.randomUUID(),order('2','ヘルプB','last'),'lo-bad'),/担当者・内勤/);
+ await assert.rejects(S.markLO('2',rid,(await get(admin,R,rid)).revision,'ヘルプB'),/担当者・内勤/);
+ await assertFails(B.submit('2',rid,crypto.randomUUID(),order('2','ヘルプB','last'),'lo-bypass'));
+ await assertFails(B.markLO('2',rid,(await get(admin,R,rid)).revision,'ヘルプB'));
+ await assertFails(B.close('2',rid,(await get(admin,R,rid)).revision));
+ await assertFails(B.owner('2',rid,'担当A',(await get(admin,T,'2')).revision,'ヘルプB',{...meta,budget:3000},(await get(admin,R,rid)).revision));
+ const ids=[];for(let i=0;i<5;i++){const oid=crypto.randomUUID();ids.push(oid);await S.submit('2',rid,oid,order('2','ヘルプB'),'normal-'+i)}
+ await S.move('2','3',rid,(await get(admin,R,rid)).revision,0,'ヘルプB');assert.equal((await get(admin,T,'2')).state,'moved');assert.equal((await get(admin,T,'3')).state,'open');for(const id of ids)assert.equal((await get(admin,O,id)).table,'3');
+ console.log('PASS staff new receipt, change visit, normal order, atomic five-order move');
+ await S.submit('3',rid,crypto.randomUUID(),order('3','担当A','last'),'lo-owner');assert.ok((await get(admin,R,rid)).lastOrderAt);await assert.rejects(S.move('3','4',rid,(await get(admin,R,rid)).revision,0,'ヘルプB'),/6件以上/);
+ await assert.rejects(S.close('3',rid,(await get(admin,R,rid)).revision),/管理者/);
+ await assert.rejects(S.voidReceipt('3',rid,(await get(admin,R,rid)).revision,'test'),/管理者/);
+ await assertFails(updateDoc(doc(staff,O,ids[0]),{subtotal:0}));
+ await assertFails(setDoc(doc(staff,C,'receipt_estimates_'+day()),{entries:{}}));
+ await setDoc(doc(admin,C,'receipt_estimates_'+day()),{entries:{[rid]:{mode:'manual',amount:5000,taxIncluded:false,revision:1,updatedAt:serverTimestamp()}}});
+ assert.equal((await get(staff,C,'receipt_estimates_'+day())).entries[rid].amount,5000);
+ await A.submit('3',rid,crypto.randomUUID(),{...order('3','内勤','last'),confirmedLastOrderVersion:(await get(admin,R,rid)).lastOrderVersion},'lo-admin');assert.equal((await get(admin,R,rid)).productSubtotal,7000);await A.close('3',rid,(await get(admin,R,rid)).revision);
+ const next=await S.open('3','担当A',(await get(admin,T,'3')).revision,meta,'ヘルプB');assert.notEqual(next,rid);
+ console.log('PASS owner/admin LO, staff cannot close/void/edit prices, admin estimate config, fresh receipt');
+}finally{await env.cleanup()}
