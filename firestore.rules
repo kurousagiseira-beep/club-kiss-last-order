@@ -4,9 +4,16 @@ service cloud.firestore {
     function admin() {
       return request.auth != null && request.auth.token.email == "kurousagiseira@gmail.com";
     }
-    function staff() {
+    function inventoryStaff() {
       return request.auth != null && request.auth.token.email == "kurousagiseira+staff@gmail.com";
     }
+    function privateOn() {
+      return exists(configPath('receipt_private_v3')) && get(configPath('receipt_private_v3')).data.get('enabled', false) == true;
+    }
+    function staff() { return inventoryStaff() && !privateOn(); }
+    function profilePath() { return /databases/$(database)/documents/club_kiss_staff_accounts/$(request.auth.uid); }
+    function privateAccount() { return privateOn() && request.auth != null && !inventoryStaff() && exists(profilePath()) && get(profilePath()).data.active == true; }
+    function serviceAccount() { return privateOn() && request.auth != null && !inventoryStaff() && get(configPath('receipt_private_v3')).data.get('serviceUid','') == request.auth.uid; }
     function store() { return admin() || staff(); }
     function dayStart() {
       return (request.time - duration.value(9, 'h')).date() + duration.value(9, 'h');
@@ -30,7 +37,7 @@ service cloud.firestore {
 
     // 在庫管理アプリ（既存ルールを維持）
     match /inventory/{itemId} {
-      allow read, write: if store();
+      allow read, write: if admin() || inventoryStaff();
     }
 
     // CLUB KISS 注文管理
@@ -123,6 +130,7 @@ service cloud.firestore {
         && eventMatches(b.lastEventId,a.receiptId,['move']) && e.from == a.table && e.to == b.table;
     }
     match /club_kiss_orders/{orderId} {
+      allow get, list, create, update: if serviceAccount();
       allow list: if admin() || (staff() && orderToday(resource.data));
       allow get: if admin() || (staff() && (!exists(orderPath(orderId)) || orderToday(resource.data)));
       allow create: if store() && (oldOrderCreate(request.resource.data) || newOrderCreate(request.resource.data,orderId));
@@ -178,7 +186,8 @@ service cloud.firestore {
         || ((isV2(a) ? a.state != 'open' : a.dayStart != dayStart()) && staffPointerDestination(t,b));
     }
     match /club_kiss_table_assignments/{tableId} {
-      allow get, list: if store();
+      allow get, list: if store() || privateAccount() || serviceAccount();
+      allow create, update: if serviceAccount();
       allow create: if store() && request.resource.data.revision == 1
         && ((!v2On() && oldAssignmentValid(tableId,request.resource.data)
           && (request.resource.data.openedAt == null || (admin() && request.resource.data.openedAt == request.time)))
@@ -289,6 +298,7 @@ service cloud.firestore {
         && (b.state == 'closed' ? getAfter(assignmentPath(b.table)).data.state == 'closed' : activePointer(b));
     }
     match /club_kiss_receipts/{receiptId} {
+      allow get, list, create, update: if serviceAccount();
       allow list, get: if admin() || (staff() && resource.data.dayStart == dayStart());
       allow create: if store() && v2On() && receiptValid(request.resource.data,receiptId)
         && request.resource.data.dayStart == dayStart() && request.resource.data.state == 'open'
@@ -315,6 +325,7 @@ service cloud.firestore {
 
     // 訂正・提供・移動・単価等の監査履歴は追記専用。
     match /club_kiss_receipt_events/{eventId} {
+      allow get, list, create: if serviceAccount();
       allow get, list: if admin() || (staff() && resource.data.dayStart == dayStart());
       allow create: if store() && v2On() && idValid(eventId)
         && request.resource.data.actorUid == request.auth.uid && request.resource.data.createdAt == request.time
@@ -336,7 +347,7 @@ service cloud.firestore {
     }
     function flagValid(d) { return d.keys().hasOnly(['enabled']) && d.enabled is bool; }
     match /club_kiss_config/{configId} {
-      allow read: if store();
+      allow read: if store() || (serviceAccount() && (configId in ['receipt_private_v3','staff','products','prices','receipt_v2','order_availability'] || configId.matches('receipt_estimates_[0-9]{4}-[0-9]{2}-[0-9]{2}'))) || ((privateAccount() || inventoryStaff()) && configId == 'receipt_private_v3');
       allow create: if admin() && ((configId == 'receipt_v2' && flagValid(request.resource.data))
         || (configId == 'order_availability' && saleValid(request.resource.data,1))
         || !(configId in ['receipt_v2','order_availability']));
@@ -344,6 +355,25 @@ service cloud.firestore {
         || (configId == 'order_availability' && saleValid(request.resource.data,resource.data.revision+1))
         || !(configId in ['receipt_v2','order_availability']));
       allow delete: if admin() && !(configId in ['receipt_v2','order_availability']);
+    }
+
+    // Individual identities: no direct financial documents for staff.
+    match /club_kiss_staff_name_locks/{name} {
+      allow get: if admin() || serviceAccount();
+      allow list: if admin();
+      allow create: if admin() && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid is string;
+      allow update, delete: if false;
+    }
+    match /club_kiss_staff_accounts/{uid} {
+      allow get: if admin() || serviceAccount() || (request.auth != null && request.auth.uid == uid);
+      allow list: if admin();
+      allow create, update: if admin() && request.resource.data.keys().hasOnly(['name','active','updatedAt']) && nameValid(request.resource.data.name) && getAfter(/databases/$(database)/documents/club_kiss_staff_name_locks/$(request.resource.data.name)).data.uid == uid && request.resource.data.active is bool && request.resource.data.updatedAt == request.time;
+      allow delete: if admin();
+    }
+    match /club_kiss_receipt_signals/{id} {
+      allow read: if admin() || privateAccount() || serviceAccount();
+      allow create, update: if (admin() || serviceAccount()) && idValid(id) && request.resource.data.keys().hasOnly(['changedAt']) && request.resource.data.changedAt == request.time;
+      allow delete: if false;
     }
 
     // 以下は既存ルールと同じ。
@@ -367,3 +397,4 @@ service cloud.firestore {
     }
   }
 }
+
