@@ -19,7 +19,12 @@ try{
  await env.clearFirestore();
  await assertFails(set(staff1,C,'receipt_v2',{enabled:true}));await set(admin,C,'receipt_v2',{enabled:true});
  await set(admin,C,'prices',{items:{'緑茶':1000,'コーラ':2000}});
- const rid=await A.open('2','担当A',0,{guestCount:2,visitTypes:['本指名'],budget:10000});
+ const rid=await H.open('2','担当A',0,{guestCount:2,visitTypes:['本指名'],budget:12000,visitMs:Math.max(dayStart(),Date.now()-1000)},'ヘルプB');
+ const opened=await get(staff1,R,rid);assert.equal(opened.budget,12000);assert.equal((await get(admin,E,opened.lastEventId)).actorName,'ヘルプB');
+ await S.owner('2',rid,'担当A',(await get(staff1,T,'2')).revision,'担当A',{guestCount:2,visitTypes:['本指名'],budget:10000},opened.revision);
+ const amended=await get(admin,R,rid);assert.equal(amended.budget,10000);const audit=await get(admin,E,amended.lastEventId);assert.equal(audit.previousVisit.budget,12000);assert.equal(audit.nextVisit.budget,10000);
+ await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(),R,crypto.randomUUID()),{budget:1000}));
+ console.log('PASS helper opens receipt with budget and owner edits budget with audit');
  await Promise.all([staff1,staff2].map(db=>waitFor(rq(db),s=>s.docs.some(x=>x.id===rid&&x.data().owner==='担当A'),'receipt opened')));
  const o1=crypto.randomUUID(),o2=crypto.randomUUID();
  const order=(staff,name,price,qty=1)=>({table:'2',staff,items:[name+' × '+qty],unitPrices:{[name]:price},subtotal:price*qty,checked:false,orderKind:'normal',date:'test',note:'テスト注文',createdAt:serverTimestamp()});
@@ -50,7 +55,7 @@ try{
  assert.equal((await get(admin,T,'3')).state,'closed');
  await waitFor(query(collection(staff2,E),where('dayStart','==',Timestamp.fromMillis(dayStart()))),s=>['edit','cancel','move','close'].every(a=>s.docs.some(x=>x.data().action===a)),'audit');
  console.log('PASS seat move, pending-request block, no product confirmation required, receipt close and shared audit');
- const next=await A.open('3','担当A',(await get(admin,T,'3')).revision,{guestCount:1,visitTypes:['新規'],budget:null});
+ const next=await H.open('3','担当A',(await get(admin,T,'3')).revision,{guestCount:1,visitTypes:['新規'],budget:null},'ヘルプB');
  assert.notEqual(next,rid);assert.equal((await get(admin,R,next)).productSubtotal,0);
  await A.voidReceipt('3',next,(await get(admin,R,next)).revision,'テスト終了');assert.equal((await get(admin,T,'3')).state,'closed');
  console.log('PASS new receipt separation and whole-receipt cancellation');
