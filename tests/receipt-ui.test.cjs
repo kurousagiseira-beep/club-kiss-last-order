@@ -8,7 +8,7 @@ class Element {
  replaceChildren(...els){this.txt='';this.children=els}
  addEventListener(t,fn){this.listeners[t]=fn}
  setAttribute(k,v){this.attrs[k]=v}
- querySelectorAll(q){if(q==='button')return this.children.filter(x=>x.tagName==='BUTTON');if(q==='input[type=checkbox]')return this.children.flatMap(x=>x.children.filter(y=>y.type==='checkbox'));return []}
+ querySelectorAll(q){if(q==='button')return this.children.filter(x=>x.tagName==='BUTTON');if(q==='input:checked')return this.children.filter(x=>x.checked);if(q==='input')return this.children.filter(x=>x.tagName==='INPUT');if(q==='input[type=checkbox]')return this.children.flatMap(x=>x.children.filter(y=>y.type==='checkbox'));return []}
  showModal(){this.open=true}
  close(){this.open=false}
  scrollIntoView(){}
@@ -30,7 +30,7 @@ const modalRoot=new Element('html');const modalClasses=new Set();modalRoot.class
 const globals={console,assert,Date,crypto:require('crypto').webcrypto,window:{addEventListener(){},scrollBy(){},scrollTo(x,y){restoredScroll=[x,y];this.lastScroll=restoredScroll},scrollX:0,scrollY:123,navigator:{}},navigator:{onLine:true},document:{getElementById:get,createElement:tag=>new Element(tag),querySelectorAll:()=>[],querySelector:q=>q==='dialog[open]'?Object.values(els).find(x=>x.open)||null:null,documentElement:modalRoot,addEventListener(){},body:new Element('body')},localStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},sessionStorage:{removeItem(){}},alert:x=>alerts.push(x),confirm:()=>accept,prompt:()=>null,initializeApp:()=>({}),getAuth:()=>auth,getFirestore:()=>({}),onAuthStateChanged(){},setInterval(){},setTimeout,clearTimeout,MutationObserver:class{observe(){}},serverTimestamp:()=>({mock:true}),doc:(_db,col,id)=>({col,id}),Timestamp:{fromMillis:ms=>({toMillis:()=>ms})},where:(...args)=>args,orderBy:()=>{},query:()=>{},collection:(_db,name)=>name,getDocsFromServer:async()=>({docs:[]}),onSnapshot:()=>()=>{},runTransaction:async(_db,fn)=>fn({get:async ref=>({data:()=>mockData[ref.id]}),set:(ref,fields)=>{writes.push({id:ref.id,col:ref.col,fields});if(ref.col==='club_kiss_table_assignments')mockData[ref.id]=fields;}}),setDoc:async(ref,fields)=>writes.push({id:ref.id,fields}),updateDoc:async()=>{},addDoc:async()=>({id:'request'}),setPersistence:async()=>{},browserLocalPersistence:{},Option:class extends Element{constructor(label,value){super('option');this.textContent=label;this.value=value}}};
 
 let src=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8').split('<script type="module">')[1].split('</script>')[0].replace(/import .*? from '[^']+';/g,'');
-globals.createReceiptOps=()=>({submit:async(...args)=>writes.push({args})});
+globals.visitWrites=[];globals.createReceiptOps=()=>({submit:async(...args)=>writes.push({args}),open:async(...args)=>globals.visitWrites.push({action:'open',args}),owner:async(...args)=>globals.visitWrites.push({action:'owner',args})});
 src+=`
 (async()=>{
  assert.equal(orderKind,'normal');
@@ -54,8 +54,8 @@ src+=`
  counts={};drawCart();drawProducts();sharedPrices={'緑茶':1000};assert.equal($('staffDraftHint').hidden,true);console.log('PASS: staff tab navigation, selected table context, new receipt CTA, persistent cart summary and third-product guard');
  // Staff role boundaries and back-office LO menu.
  const originalPerson=person;person='ルパン';refreshSharedViews();assert.equal(canPlaceLastOrder(),false);assert.equal($('quickOrder').disabled,true);assert.equal($('staffMarkLO').hidden,true);
- openAssignment('3');assert.equal($('assignmentNext').hidden,false);assert.equal($('assignmentEnd').hidden,true);assert.equal($('visitBudget').disabled,true);$('assignmentDialog').close();
- openAssignment('2');assert.equal($('assignmentSave').hidden,false);assert.equal($('assignmentMove').hidden,false);assert.equal($('assignmentEnd').hidden,true);$('assignmentDialog').close();
+ openAssignment('3');assert.equal($('assignmentNext').hidden,false);assert.equal($('assignmentEnd').hidden,true);assert.equal($('visitBudget').disabled,false);const visitCheck=new (document.createElement('input').constructor)('input');visitCheck.value='本指名';$('visitTypes').append(visitCheck);visitCheck.checked=true;$('visitBudget').value='15000';assert.equal(readVisitFields().budget,15000);$('visitBudget').value='-1';assert.throws(()=>readVisitFields(),/商品予算/);$('visitBudget').value='15000';await $('assignmentNext').click();assert.equal(visitWrites.at(-1).args[3].budget,15000);assert.equal($('assignmentDialog').open,false);
+ openAssignment('2');assert.equal($('assignmentSave').hidden,false);assert.equal($('assignmentMove').hidden,false);assert.equal($('assignmentEnd').hidden,true);assert.equal($('visitBudget').disabled,false);visitCheck.checked=true;$('visitBudget').value='12000';await $('assignmentSave').click();assert.equal(visitWrites.at(-1).args[5].budget,12000);assert.equal($('assignmentDialog').open,false);
  person='白';refreshSharedViews();assert.equal(canPlaceLastOrder(),true);assert.equal($('quickOrder').disabled,false);assert.equal($('staffMarkLO').hidden,false);
  isAdmin=true;adminHistorySynced=true;history=staffLiveOrders;openAdminLO('2');assert.ok($('extraPicker').open);assert.equal(orderActorName(),'内勤');assert.equal(orderKind,'last');assert.ok($('pickerContext').textContent.includes('内勤'));$('extraPicker').close();isAdmin=false;history=[];person=originalPerson;orderKind='normal';refreshSharedViews();
  console.log('PASS: staff table setup and move controls, helper LO blocked, owner and back-office LO enabled');
