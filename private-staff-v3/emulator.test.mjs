@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
+import {createMockUserToken} from '@firebase/util';
+import {doc,setDoc,getDoc,serverTimestamp,runTransaction,collection,getDocs,updateDoc} from 'firebase/firestore';
+import {firestore,handleAction} from './worker.mjs';
+const project='demo-kiss-private';
+const env=await initializeTestEnvironment({projectId:project,firestore:{host:'127.0.0.1',port:8089,rules:readFileSync('firestore.rules','utf8')}});
+const admin=env.authenticatedContext('admin',{email:'kurousagiseira@gmail.com'}).firestore(),old=env.authenticatedContext('old',{email:'kurousagiseira+staff@gmail.com'}).firestore(),helper=env.authenticatedContext('help',{email:'help@example.com'}).firestore(),owner=env.authenticatedContext('owner',{email:'owner@example.com'}).firestore(),service=env.authenticatedContext('svc',{email:'service@example.com'}).firestore();
+const A='club_kiss_table_assignments',R='club_kiss_receipts',O='club_kiss_orders',C='club_kiss_config',P='club_kiss_staff_accounts',N='club_kiss_staff_name_locks',S='club_kiss_receipt_signals';
+const svc=firestore({FIREBASE_PROJECT_ID:project},createMockUserToken({sub:'svc',email:'service@example.com'},project),'http://127.0.0.1:8089/v1/');
+const get=async(c,id)=>(await getDoc(doc(admin,c,id))).data(),a={uid:'owner',email:'owner@example.com'},h={uid:'help',email:'help@example.com'},act=(actor,action,extra={})=>handleAction(svc,actor,{action,table:'2',...extra});
+try{
+await env.clearFirestore();
+await setDoc(doc(admin,C,'receipt_v2'),{enabled:true});await setDoc(doc(admin,C,'staff'),{items:['京磨','ルパン']});await setDoc(doc(admin,C,'products'),{items:['ピッチャー','ビール']});await setDoc(doc(admin,C,'prices'),{items:{ピッチャー:1000,ビール:2000}});await setDoc(doc(admin,C,'receipt_private_v3'),{enabled:false,serviceUid:'svc',endpoint:'https://test.workers.dev'});
+await setDoc(doc(admin,'inventory','test'),{quantity:1});await assertSucceeds(getDoc(doc(old,'inventory','test')));
+for(const [uid,name] of [['help','ルパン'],['owner','京磨']])await runTransaction(admin,async tx=>{tx.set(doc(admin,N,name),{uid});tx.set(doc(admin,P,uid),{name,active:true,updatedAt:serverTimestamp()})});
+await assertFails(setDoc(doc(helper,P,'help'),{name:'京磨',active:true,updatedAt:serverTimestamp()}));
+await setDoc(doc(admin,C,'receipt_private_v3'),{enabled:true,serviceUid:'svc',endpoint:'https://test.workers.dev'});
+await assertFails(getDoc(doc(old,C,'prices')));await assertSucceeds(getDoc(doc(old,'inventory','test')));
+await assertFails(getDoc(doc(service,'inventory','test')));await assertFails(updateDoc(doc(service,P,'help'),{active:false}));
+await act(h,'open',{owner:'京磨',guestCount:1,visitTypes:['本指名'],budget:1500});const rid=(await get(A,'2')).receiptId;
+await assertSucceeds(getDoc(doc(helper,A,'2')));await assertFails(getDoc(doc(helper,R,rid)));await assertFails(getDoc(doc(owner,R,rid)));await assertFails(getDocs(collection(helper,O)));await assertFails(getDocs(collection(old,R)));await assertFails(getDoc(doc(helper,C,'prices')));
+await assertSucceeds(getDoc(doc(helper,S,rid)));await assertFails(setDoc(doc(helper,S,rid),{changedAt:serverTimestamp()}));
+const orderId=crypto.randomUUID();await act(h,'submit',{receiptId:rid,orderId,kind:'normal',items:[{name:'ピッチャー',qty:1}]});const current=await get(R,rid);assert.equal(current.productSubtotal,1000);
+await assert.rejects(act(h,'submit',{receiptId:rid,orderId:crypto.randomUUID(),kind:'normal',items:[{name:'ビール',qty:1}]}),e=>e.code==='budget');
+await act(a,'submit',{receiptId:rid,orderId:crypto.randomUUID(),kind:'last',items:[{name:'ビール',qty:1}],confirmBudgetRevision:current.revision});
+const v=await act(h,'view');assert.equal(v.orders.length,1);assert.equal(v.private,false);assert.ok(!('productSubtotal'in v.receipt));assert.ok(!('budget'in v.receipt));assert.ok(!('unitPrices'in v.orders[0]));assert.ok(!('subtotal'in v.orders[0]));assert.ok(!JSON.stringify(v).includes('ビール × 1'));
+const own=await act(a,'view');assert.equal(own.receipt.productSubtotal,3000);assert.equal(own.orders.length,2);
+await act(a,'review',{receiptId:rid});assert.ok((await get(R,rid)).checkoutReview.at.toMillis()>0);
+await updateDoc(doc(admin,P,'help'),{active:false,updatedAt:serverTimestamp()});await assertFails(getDoc(doc(helper,A,'2')));await assert.rejects(act(h,'view'),e=>e.code==='auth');
+console.log('PASS: final rules and REST transactions, named actor, inventory preserved, old shared login blocked, private documents blocked even by direct SDK, server returns only public normal orders, review timestamp, disable account');
+}finally{await env.cleanup()}
