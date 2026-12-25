@@ -1,0 +1,11 @@
+name = "kiss-first-inventory-link"
+main = "worker.mjs"
+compatibility_date = "2026-12-25"
+
+[vars]
+# Explicit activation is required. No network request while off.
+FIREBASE_PROJECT_ID = "zaiko-c706e"
+FIRST_INVENTORY_MODE = "off"
+
+[triggers]
+crons = ["*/2 * * * *"]
