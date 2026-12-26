@@ -11,10 +11,9 @@ DECLARE
   definition text;
   source_hash text;
   target regprocedure := 'public.second_save_receipt_v2(uuid,integer,jsonb,bigint,text)'::regprocedure;
-  old_guard text := $old_guard$    IF NOT public.second_can_access(old_row.owner_id) THEN
-      RAISE EXCEPTION 'Access denied';
-    END IF;$old_guard$;
-  new_guard text := $new_guard$    IF NOT public.second_can_access(old_row.owner_id) THEN
+  matched_count integer;
+  old_pattern text := $old_pattern$IF[[:space:]]+NOT[[:space:]]+public[[:space:]]*[.][[:space:]]*second_can_access[[:space:]]*[(][[:space:]]*old_row[[:space:]]*[.][[:space:]]*owner_id[[:space:]]*[)][[:space:]]+THEN[[:space:]]+RAISE[[:space:]]+EXCEPTION[[:space:]]+'Access[[:space:]]+denied'[[:space:]]*;[[:space:]]*END[[:space:]]+IF[[:space:]]*;$old_pattern$;
+  new_guard text := $new_guard$IF NOT public.second_can_access(old_row.owner_id) THEN
       -- 出勤中の他スタッフは使用中伝票の商品明細だけ変更できる。
       IF p_action IS DISTINCT FROM 'update'
         OR NOT public.second_can_access(actor)
@@ -36,11 +35,17 @@ BEGIN
     -- Already installed; policy can be reapplied safely.
     NULL;
   ELSIF source_hash = '11aca8e919b0cb20626c327c66089a87' THEN
-    definition := replace(pg_get_functiondef(target), chr(13), '');
-    IF length(definition) - length(replace(definition, old_guard, '')) <> length(old_guard) THEN
-      RAISE EXCEPTION 'SECONDの権限設定が取得時と異なります。変更していません';
+    definition := pg_get_functiondef(target);
+    SELECT count(*) INTO matched_count
+      FROM regexp_matches(definition, old_pattern, 'g');
+    IF matched_count <> 1 THEN
+      RAISE EXCEPTION 'SECONDの権限設定を一意に特定できません。変更していません';
     END IF;
-    EXECUTE replace(definition, old_guard, new_guard);
+    EXECUTE regexp_replace(definition, old_pattern, new_guard);
+    SELECT prosrc INTO source_body FROM pg_catalog.pg_proc WHERE oid = target;
+    IF md5(regexp_replace(source_body, '[[:space:]]+', '', 'g')) IS DISTINCT FROM '34694eb60a8a34bc9f8180da5d7b4c97' THEN
+      RAISE EXCEPTION 'SECONDの権限設定の検証に失敗しました。変更していません';
+    END IF;
   ELSE
     RAISE EXCEPTION 'SECONDの保存処理が取得時と異なります。変更していません';
   END IF;
