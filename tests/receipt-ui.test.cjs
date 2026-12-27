@@ -30,7 +30,7 @@ const modalRoot=new Element('html');const modalClasses=new Set();modalRoot.class
 const globals={console,assert,Date,crypto:require('crypto').webcrypto,window:{addEventListener(){},scrollBy(){},scrollTo(x,y){restoredScroll=[x,y];this.lastScroll=restoredScroll},scrollX:0,scrollY:123,navigator:{}},navigator:{onLine:true},document:{getElementById:get,createElement:tag=>new Element(tag),querySelectorAll:()=>[],querySelector:q=>q==='dialog[open]'?Object.values(els).find(x=>x.open)||null:null,documentElement:modalRoot,addEventListener(){},body:new Element('body')},localStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},sessionStorage:{removeItem(){}},alert:x=>alerts.push(x),confirm:()=>accept,prompt:()=>null,initializeApp:()=>({}),getAuth:()=>auth,getFirestore:()=>({}),onAuthStateChanged(){},setInterval(){},setTimeout,clearTimeout,MutationObserver:class{observe(){}},serverTimestamp:()=>({mock:true}),doc:(_db,col,id)=>({col,id}),Timestamp:{fromMillis:ms=>({toMillis:()=>ms})},where:(...args)=>args,orderBy:()=>{},query:()=>{},collection:(_db,name)=>name,getDocsFromServer:async()=>({docs:[]}),onSnapshot:()=>()=>{},runTransaction:async(_db,fn)=>fn({get:async ref=>({data:()=>mockData[ref.id]}),set:(ref,fields)=>{writes.push({id:ref.id,col:ref.col,fields});if(ref.col==='club_kiss_table_assignments')mockData[ref.id]=fields;}}),setDoc:async(ref,fields)=>writes.push({id:ref.id,fields}),updateDoc:async()=>{},addDoc:async()=>({id:'request'}),setPersistence:async()=>{},browserLocalPersistence:{},Option:class extends Element{constructor(label,value){super('option');this.textContent=label;this.value=value}}};
 
 let src=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8').split('<script type="module">')[1].split('</script>')[0].replace(/import .*? from '[^']+';/g,'');
-globals.visitWrites=[];globals.createReceiptOps=()=>({submit:async(...args)=>writes.push({args}),open:async(...args)=>globals.visitWrites.push({action:'open',args}),owner:async(...args)=>globals.visitWrites.push({action:'owner',args})});
+globals.visitWrites=[];globals.closeCalls=[];globals.closeError=null;globals.closeGate=null;globals.createReceiptOps=()=>({submit:async(...args)=>writes.push({args}),open:async(...args)=>globals.visitWrites.push({action:'open',args}),owner:async(...args)=>globals.visitWrites.push({action:'owner',args}),close:async(...args)=>{globals.closeCalls.push(args);if(globals.closeError)throw Error(globals.closeError);if(globals.closeGate)await globals.closeGate;}});
 src+=`
 (async()=>{
  assert.equal(orderKind,'normal');
@@ -159,6 +159,40 @@ src+=`
  isAdmin=true;adminHistorySynced=true;history=staffLiveOrders;drawHistory();
  assert.ok($('history').textContent.includes('緑茶 × 1注文者：ルパン'));
  const grid=$('history').children.find(x=>x.className==='table-order-grid');const tile=grid.children.find(x=>x.id==='live-table-2');const preview=tile.children.find(x=>x.className==='tile-order-preview');assert.ok(preview&&preview.textContent.includes('注文者：ルパン')&&preview.textContent.includes('緑茶 × 1'));assert.equal(tile.children.find(x=>x.tagName==='DETAILS').open,false);
+ // One-tap checkout is directly on an occupied card, not nested in the collapsed details.
+ let paidButton=tile.children.find(x=>x.className==='wide paid-checkout-button');
+ assert.ok(paidButton);assert.equal(paidButton.disabled,false);
+ assert.equal(paidButton.attrs['aria-label'],'2卓を会計済みにして空席に戻す');
+ assert.ok(!grid.children.find(x=>x.id==='live-table-3').children.some(x=>x.className==='wide paid-checkout-button'));
+ assert.equal(closeCalls.length,0);
+ accept=false;await paidButton.click();assert.equal(closeCalls.length,0);assert.equal(paidButton.disabled,false);
+ accept=true;
+ const stale={...receiptRows[rid],revision:receiptRows[rid].revision-1};
+ await finishPaidReceipt(stale,paidButton);assert.equal(closeCalls.length,0);
+ isAdmin=false;await paidButton.click();assert.equal(closeCalls.length,0);
+ const forbiddenRoot=el('div');appendPaidCheckoutButton(forbiddenRoot,receiptRows[rid]);assert.equal(forbiddenRoot.children.length,0);
+ isAdmin=true;
+ saleReady=false;await paidButton.click();assert.equal(closeCalls.length,0);
+ const unsyncedRoot=el('div');appendPaidCheckoutButton(unsyncedRoot,receiptRows[rid]);assert.equal(unsyncedRoot.children[0].disabled,true);
+ saleReady=true;
+ closeError='未対応の内勤・会計依頼、または紐付け不一致が残っています';
+ await paidButton.click();assert.equal(closeCalls.length,1);assert.equal(receiptRows[rid].state,'open');assert.equal(paidButton.disabled,false);
+ closeError=null;let releaseClose;closeGate=new Promise(ok=>releaseClose=ok);
+ const pendingClose=paidButton.click();
+ await paidButton.click();assert.equal(closeCalls.length,2);assert.equal(paidButton.disabled,true);
+ assert.equal(closeCalls[1][0],'2');assert.equal(closeCalls[1][1],rid);assert.equal(closeCalls[1][2],receiptRows[rid].revision);
+ const pendingRoot=el('div');appendPaidCheckoutButton(pendingRoot,receiptRows[rid]);assert.equal(pendingRoot.children[0].disabled,true);
+ releaseClose();await pendingClose;closeGate=null;assert.equal(paidButton.textContent,'✓ 会計済み');assert.equal(paidButton.disabled,true);
+ // A delayed snapshot cannot permit another close; when it arrives, the card becomes empty.
+ await paidButton.click();assert.equal(closeCalls.length,2);
+ const oldReceiptState=receiptRows[rid].state,oldPointerState=assignmentRows['2'].state;
+ receiptRows[rid].state='closed';assignmentRows['2'].state='closed';drawHistory();
+ assert.equal(tableState('2')[0],'empty');
+ const closedGrid=$('history').children.find(x=>x.className==='table-order-grid');
+ assert.ok(!closedGrid.children.find(x=>x.id==='live-table-2').children.some(x=>x.className==='wide paid-checkout-button'));
+ receiptRows[rid].state=oldReceiptState;assignmentRows['2'].state=oldPointerState;closingPaidReceipts.delete(rid);drawHistory();
+ console.log('PASS: direct admin checkout, cancel, stale/unauthorized/unsynced rejection, pending request failure, duplicate tap protection and empty table after closure');
+
  
  showAdminPage('receipts');assert.ok($('history').textContent.includes('注文者：ルパン'));
  // A cancelled order is no longer active but the orderer is retained in the archive/audit.
