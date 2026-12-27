@@ -73,6 +73,61 @@ src+=`
  estReceipt.revision++;refreshSharedViews();assert.ok($('sharedReceiptBody').textContent.includes('再確認が必要'));estReceipt.revision--;estimateEntries={[rid]:{mode:'auto',revision:1}};assert.equal(checkoutReviewCurrent(estReceipt),false);estimateEntries={};delete estReceipt.checkoutReview;person=originalPerson;
  assert.ok(!calculateReceiptEstimate({...estReceipt,productSubtotal:3000},stats).ok);estimateReady=false;assert.ok(!calculateReceiptEstimate(estReceipt,stats).ok);estimateReady=true;
  estReceipt.visitTypes=['新規'];assert.ok(!calculateReceiptEstimate(estReceipt,stats).ok);estimateEntries={[rid]:{mode:'manual',amount:1000,taxIncluded:true,basis:estimateBasis(estReceipt),revision:1}};assert.equal(calculateReceiptEstimate(estReceipt,stats).total,4000);assert.ok(!calculateReceiptEstimate({...estReceipt,guestCount:2},stats).ok);
+
+ // Mixed fees: new guest rounds and companions, exact tax-inclusive base, no double charge.
+ const mixed={...estReceipt,guestCount:3,visitTypes:['本指名','新規']};
+ const feeRows=(a,b,c,prices=[1000,3000,5000])=>['first','second','companion'].map((kind,i)=>({kind,count:[a,b,c][i],unit:prices[i]}));
+ assert.equal(newGuestFeeCalculation(mixed,feeRows(2,0,0),6600).amount,8600);
+ assert.equal(newGuestFeeCalculation(mixed,feeRows(1,0,1),6600).amount,12600);
+ assert.equal(newGuestFeeCalculation(mixed,feeRows(0,1,1),6600).amount,14600);
+ assert.equal(newGuestFeeCalculation(mixed,feeRows(0,0,2,[1000,3000,4000]),5000).amount,13000);
+ assert.equal(newGuestFeeCalculation({...mixed,visitTypes:['新規']},feeRows(1,1,1),0).amount,9000);
+ assert.throws(()=>newGuestFeeCalculation(mixed,feeRows(2,2,0),0),/超え/);
+ assert.throws(()=>newGuestFeeCalculation(mixed,feeRows(3,0,0),0),/本指名/);
+ assert.throws(()=>newGuestFeeCalculation({...mixed,visitTypes:['新規']},feeRows(1,0,0),0),/全員/);
+ assert.throws(()=>newGuestFeeCalculation(mixed,feeRows(0,0,0),19800),/1名以上/);
+ assert.throws(()=>newGuestFeeCalculation(mixed,feeRows(1.5,0,0),6600),/整数/);
+ assert.throws(()=>newGuestFeeCalculation(mixed,feeRows(1,0,0,[-1,3000,5000]),6600),/整数/);
+ assert.throws(()=>newGuestFeeCalculation(mixed,feeRows(1,0,0),NaN),/その他/);
+ assert.throws(()=>newGuestFeeCalculation(mixed,feeRows(2,0,0,[100000000,3000,5000]),6600),/上限/);
+ const feeEntry={mode:'manual',amount:8600,taxIncluded:true,basis:estimateBasis(mixed),revision:2,newGuestFees:{rows:feeRows(2,0,0),otherAmount:6600}};
+ estimateEntries={[rid]:feeEntry};
+ assert.equal(calculateReceiptEstimate(mixed,stats).total,12000);
+ assert.equal(calculateReceiptEstimate({...mixed,table:'VIP1'},stats).total,38000);
+ assert.equal(savedNewGuestFees(mixed,feeEntry).amount,8600);
+ assert.equal(savedNewGuestFees({...mixed,guestCount:4},feeEntry),null);
+ assert.equal(savedNewGuestFees(mixed,{...feeEntry,amount:12345}),null);
+ assert.ok(!calculateReceiptEstimate({...mixed,guestCount:4},stats).ok);
+ // Real modal interaction with mocked Firestore: no save before explicit confirmation; old shared format retained.
+ const previousWriteCount=writes.length,previousAuth=auth.currentUser;
+ isAdmin=true;adminHistorySynced=true;history=staffLiveOrders;auth.currentUser={uid:'admin-fee-test',email:'kurousagiseira@gmail.com'};
+ receiptRows[rid]=mixed;mockData[rid]=mixed;mockData['receipt_estimates_'+d]={entries:{[rid]:feeEntry,'other-receipt':{revision:9,amount:123}}};
+ const feeButtonRoot=el('div');appendCurrentEstimate(feeButtonRoot,mixed,stats);
+ assert.ok(feeButtonRoot.textContent.includes('新規料金・新規連れ料金を変更'));
+ assert.ok(feeButtonRoot.textContent.includes('新規（1回目） 2名'));
+ const descend=n=>[n,...n.children.flatMap(x=>typeof x==='string'?[]:descend(x))];
+ openNewGuestFees(mixed);const feeDialog=document.body.children.at(-1),nodes=descend(feeDialog);
+ const count1=nodes.find(n=>n.attrs['aria-label']==='新規（1回目） 人数'),count2=nodes.find(n=>n.attrs['aria-label']==='新規（2回目） 人数'),comp=nodes.find(n=>n.attrs['aria-label']==='新規連れ 人数'),other=nodes.find(n=>n.attrs['aria-label']==='その他の基本料金（税込）'),feeSave=nodes.find(n=>n.textContent==='新規料金を保存する'&&n.tagName==='BUTTON');
+ assert.equal(count1.value,'2');assert.equal(other.value,'6600');
+ count1.value='3';count1.oninput();assert.equal(feeSave.disabled,true);assert.equal(writes.length,previousWriteCount);
+ count1.value='1';count1.oninput();comp.value='1';comp.oninput();assert.equal(feeSave.disabled,false);assert.ok(feeDialog.textContent.includes('12,600円'));
+ accept=false;await feeSave.click();assert.equal(writes.length,previousWriteCount);
+ accept=true;await feeSave.click();assert.equal(writes.length,previousWriteCount+2);
+ const write=writes[previousWriteCount].fields.entries;
+ assert.equal(write[rid].amount,12600);assert.equal(write[rid].taxIncluded,true);assert.equal(write[rid].mode,'manual');assert.equal(write[rid].revision,3);
+ assert.equal(write['other-receipt'].amount,123);assert.equal(writes[previousWriteCount+1].col,'club_kiss_receipt_signals');
+ assert.equal(feeDialog.open,false);assert.equal(savedNewGuestFees(mixed,write[rid]).amount,12600);
+ // Compare-and-set rejects another terminal's fee change.
+ mockData['receipt_estimates_'+d]={entries:{[rid]:{...feeEntry,revision:7}}};
+ await assert.rejects(()=>writeReceiptEstimate(mixed,2,'admin-fee-test',feeEntry),/別端末/);
+ assert.equal(writes.length,previousWriteCount+2);
+ mockData[rid]={...mixed,guestCount:4};
+ await assert.rejects(()=>writeReceiptEstimate(mixed,7,'admin-fee-test',feeEntry),/卓の情報/);
+ assert.equal(writes.length,previousWriteCount+2);
+ isAdmin=false;await assert.rejects(()=>writeReceiptEstimate(mixed,7,'admin-fee-test',feeEntry),/管理者/);
+ auth.currentUser=previousAuth;receiptRows[rid]=estReceipt;history=[];adminHistorySynced=false;writes.splice(previousWriteCount);delete mockData[rid];delete mockData['receipt_estimates_'+d];
+ console.log('PASS: mixed new guests, companions, custom unit prices, tax-included total, validation, modal confirmation, legacy-compatible save, conflict and permission guards');
+
  estimateEntries={};estReceipt.guestCount=2;estReceipt.visitTypes=originalTypes;refreshSharedViews();
  console.log('PASS: current tax-inclusive estimate, draft, VIP, special fees, stale prices and no estimate when unsynced');
 
@@ -140,5 +195,6 @@ src+=`
   console.log('PASS: UI startup, legacy mode, scoped shared receipt, owner, price, no provision tracking, request response, v2 send routing, admin detail, archive');
 })()
 `;
-globals.writes=writes;vm.runInNewContext(src,globals).catch(e=>{console.error(e);process.exitCode=1});
+globals.writes=writes;globals.mockData=mockData;Object.defineProperty(globals,"accept",{get:()=>accept,set:value=>{accept=value}});vm.runInNewContext(src,globals).catch(e=>{console.error(e);process.exitCode=1});
+
 
