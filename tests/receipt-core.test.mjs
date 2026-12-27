@@ -33,7 +33,17 @@ await assert.rejects(ops.change(o('o1'),'cancel',{index:0,reason:'取消'}),/提
 await ops.change(o('o1'),'cancel',{index:1,reason:'重複注文',actorName:'管理者'});assert.equal(o('o1').subtotal,3000);assert.equal(r(rid).productSubtotal,4000);
 await ops.move('2','3',rid,r(rid).revision,0);assert.equal(a('2').state,'moved');assert.equal(a('3').receiptId,rid);assert.equal(o('o1').table,'3');assert.equal(o('o1').originalTable,'2');
 role=false;await assert.rejects(ops.submit('2',rid,'o3',sent,'fp3'),/終了・移動/);role=true;
-assert.equal(o('o2').checked,false);assert.deepEqual(o('o2').served,{});await ops.change(o('request1'),'check',{checked:true,actorName:'管理者'});
+assert.equal(o('o2').checked,false);assert.deepEqual(o('o2').served,{});
+const requestView=o('request1'),oldSub=r(rid).productSubtotal;
+await assert.rejects(ops.change({...requestView,table:'2'},'check',{checked:true,actorName:'管理者'}),/依頼が変更/);
+role=false;await assert.rejects(ops.change(requestView,'check',{checked:true}),/管理者/);role=true;
+await ops.change({...requestView,revision:requestView.revision-1},'check',{checked:true,actorName:'管理者'});
+assert.equal(o('request1').checked,true);assert.equal(r(rid).productSubtotal,oldSub);
+const completeRev=r(rid).revision;assert.equal(await ops.change(requestView,'check',{checked:true,actorName:'管理者'}),'already');assert.equal(r(rid).revision,completeRev);
+await assert.rejects(ops.change(requestView,'check',{checked:false}),/依頼が更新/);
+await ops.change(o('request1'),'check',{checked:false,actorName:'管理者'});assert.equal(o('request1').checked,false);
+await ops.change(o('request1'),'check',{checked:true,actorName:'管理者'});assert.equal(o('request1').checked,true);
+console.log('PASS: same request completion, repeat safety, moved request rejection, strict reopen, subtotal unchanged');
 role=false;await assert.rejects(ops.reviewCheckout('3',rid,r(rid).revision,0,'ルパン'),/担当者・内勤/);
 await ops.reviewCheckout('3',rid,r(rid).revision,0,'白');assert.equal(r(rid).checkoutReview.by,'白');assert.equal(r(rid).checkoutReview.revision,r(rid).revision);
 await assert.rejects(ops.reviewCheckout('3',rid,r(rid).revision,0,'白'),/確認済み/);role=true;
