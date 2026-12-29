@@ -1,3 +1,5 @@
+importScripts('../checkout-badge.js?v=2026.12.29.3');
+const updateCheckoutBadge=KissCheckoutBadge.worker('second');
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -28,7 +30,7 @@ self.addEventListener('push', (event) => {
     },
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(Promise.all([updateCheckoutBadge(payload),self.registration.showNotification(title, options)]));
 });
 
 self.addEventListener('notificationclick', (event) => {
