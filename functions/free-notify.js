@@ -22,6 +22,8 @@ async function main(){
  let sent=0,badgeData=null;
  for(const order of orders.docs){
    const data=order.data();if(!Array.isArray(data.items)||data.pushSentAt||data.checked||data.deleted)continue;
+   // Push only checkout, staff call and last order (legacy LO has no orderKind).
+   if(data.requestKind ? !['checkout','help'].includes(data.requestKind) : !(data.orderKind==null||data.orderKind==='last'))continue;
    const claimRef=db.collection('club_kiss_push_delivery').doc(order.id);
    const claim=await db.runTransaction(async tx=>{const snap=await tx.get(claimRef);if(snap.exists)return false;tx.create(claimRef,{createdAt:Timestamp.now()});return true});
    if(!claim)continue;
