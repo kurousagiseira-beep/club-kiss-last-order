@@ -14,7 +14,7 @@ function environment(){
  let logout=async()=>emit(null);
  const element=(id='')=>{
   if(elements.has(id))return elements.get(id);
-  const node={id,hidden:new RegExp('<[^>]+id="'+id+'"[^>]*\\bhidden\\b[^>]*>').test(html),value:'',textContent:'',checked:false,disabled:false,open:false,append(){},prepend(){},replaceChildren(){},addEventListener(){},showModal(){this.open=true},close(){this.open=false}};
+  const node={id,hidden:new RegExp('<[^>]+id="'+id+'"[^>]*\\bhidden\\b[^>]*>').test(html),value:'',textContent:'',checked:false,disabled:false,open:false,focus(){},append(){},prepend(){},replaceChildren(){},addEventListener(){},showModal(){this.open=true},close(){this.open=false}};
   if(id)elements.set(id,node);return node;
  };
  const auth={currentUser:null};
@@ -71,3 +71,21 @@ test('manual login saves via the initialized persistent Auth instance',async()=>
 test('admin access still requires validated config and worker identity',async()=>{
  const e=environment();e.identity(async()=>({name:'内勤',admin:true}));e.emit(e.user('kurousagiseira@gmail.com'));await flush();assert.equal(e.element('app').hidden,false);assert.equal(e.element('passwordOpen').hidden,true);assert.equal(e.counts().apiCount,1);
 });
+
+function customReady(e,priv=true,version=1){
+ vm.runInContext(`state={private:${priv},customMenuVersion:${version},receipt:{id:'fixture'},menu:[]};draft=Object.create(null);clearCustom();renderMenu()`,e.context);
+}
+test('old Worker does not expose unsupported arbitrary menu',()=>{
+ const e=environment();customReady(e,true,0);assert.equal(e.element('customBox').hidden,true);
+});
+test('helper cannot access arbitrary amount even if capability flag is present',()=>{
+ const e=environment();customReady(e,false,1);assert.equal(e.element('customBox').hidden,true);e.element('toggleCustom').onclick();assert.equal(e.element('customFields').hidden,true);
+});
+test('owner can use amount and quantity; invalid input prevents submission',()=>{
+ const e=environment();customReady(e,true,1);assert.equal(e.element('customBox').hidden,false);e.element('toggleCustom').onclick();assert.equal(e.element('customFields').hidden,false);assert.equal(e.element('submit').disabled,true);
+ e.element('customPrice').value='1500';e.element('customQty').value='2';e.element('customLabel').value='特別ドリンク';e.element('customPrice').oninput();assert.equal(e.element('submit').disabled,false);assert.equal(e.element('customTotal').textContent,'税抜小計 3,000円');assert.equal(vm.runInContext('customInput().customPrice',e.context),1500);
+ e.element('customPrice').value='-1';e.element('customPrice').oninput();assert.equal(e.element('submit').disabled,true);
+ e.element('customPrice').value='2000';e.element('customLabel').value='a × b';e.element('customLabel').oninput();assert.equal(e.element('submit').disabled,true);
+ e.element('removeCustom').onclick();assert.equal(e.element('customFields').hidden,true);assert.equal(e.element('submit').disabled,true);
+});
+test('custom menu reset preserves ordinary selection',()=>{const e=environment();customReady(e,true,1);vm.runInContext("draft['緑茶']=1;renderMenu()",e.context);e.element('toggleCustom').onclick();assert.equal(e.element('submit').disabled,true);e.element('removeCustom').onclick();assert.equal(e.element('submit').disabled,false);assert.equal(e.element('draft').textContent,'緑茶 × 1')});
