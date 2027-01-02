@@ -78,7 +78,7 @@ function customReady(e,priv=true,version=1){
 test('old Worker does not expose unsupported arbitrary menu',()=>{
  const e=environment();customReady(e,true,0);assert.equal(e.element('customBox').hidden,true);
 });
-test('helper cannot access arbitrary amount even if capability flag is present',()=>{
+test('helper cannot access arbitrary amount with legacy owner-only Worker',()=>{
  const e=environment();customReady(e,false,1);assert.equal(e.element('customBox').hidden,true);e.element('toggleCustom').onclick();assert.equal(e.element('customFields').hidden,true);
 });
 test('owner can use amount and quantity; invalid input prevents submission',()=>{
@@ -89,3 +89,14 @@ test('owner can use amount and quantity; invalid input prevents submission',()=>
  e.element('removeCustom').onclick();assert.equal(e.element('customFields').hidden,true);assert.equal(e.element('submit').disabled,true);
 });
 test('custom menu reset preserves ordinary selection',()=>{const e=environment();customReady(e,true,1);vm.runInContext("draft['緑茶']=1;renderMenu()",e.context);e.element('toggleCustom').onclick();assert.equal(e.element('submit').disabled,true);e.element('removeCustom').onclick();assert.equal(e.element('submit').disabled,false);assert.equal(e.element('draft').textContent,'緑茶 × 1')});
+
+test('helper can use the all-staff custom menu without ordinary price visibility',()=>{
+ const e=environment();customReady(e,false,2);
+ assert.equal(e.element('customBox').hidden,false);
+ e.element('toggleCustom').onclick();assert.equal(e.element('customFields').hidden,false);
+ e.element('customPrice').value='1500';e.element('customQty').value='2';e.element('customLabel').value='特別ドリンク';e.element('customPrice').oninput();
+ assert.equal(e.element('submit').disabled,false);assert.equal(e.element('customTotal').textContent,'税抜小計 3,000円');
+ assert.equal(vm.runInContext('customInput().customPrice',e.context),1500);
+ assert.equal(vm.runInContext('state.private',e.context),false);
+ e.element('customPrice').value='0';e.element('customPrice').oninput();assert.equal(e.element('submit').disabled,true);
+});
